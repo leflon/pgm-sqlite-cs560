@@ -1,0 +1,11 @@
+# machine: cpu=Apple M1; physical_cores=8; logical_cores=8; detected_l3_bytes=0; effective_llc_bytes=12582912; effective_llc=Apple Silicon P-cluster shared L2 LLC (12 MiB P-cluster, 4 MiB E-cluster; no separate CPU L3 sysctl); ram_bytes=8589934592; os=Darwin 27.0.0 (arm64); sqlite=3.46.1; pgm_index_rev=c6fcf3d34e55eb0061b01e2f49dfcbdb711f1407; sosd_rev=f52f4cba01dfcd37f1574551fccef00198863b88
+setup,dataset,n,point_queries,range_queries,status,ground_truth
+binary,data/osm_dc_nodes.bin_validation,100000,10000,10000,PASS,linear_scan
+btree,data/osm_dc_nodes.bin_validation,100000,10000,10000,PASS,linear_scan
+pgm_eps16,data/osm_dc_nodes.bin_validation,100000,10000,10000,PASS,linear_scan
+pgm_eps64,data/osm_dc_nodes.bin_validation,100000,10000,10000,PASS,linear_scan
+pgm_eps256,data/osm_dc_nodes.bin_validation,100000,10000,10000,PASS,linear_scan
+pgm_eps1024,data/osm_dc_nodes.bin_validation,100000,10000,10000,PASS,linear_scan
+native_sqlite,data/osm_dc_nodes.bin_validation,100000,10000,10000,PASS,linear_scan
+osm_route_pgm_eps64,osm_dc_route_clustered,1958269,100000,0,PASS,source_node_coordinates
+osm_range_pgm_eps64,osm_dc_node_id_ranges,1958269,0,10000,PASS,source_key_range_cardinality

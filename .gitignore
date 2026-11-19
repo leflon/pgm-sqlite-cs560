@@ -1,0 +1,17 @@
+# Build artifacts
+build/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Large dataset binaries (reproducible via scripts/download_data.sh)
+data/
+third_party/
+
+# Full per-query latency CSVs are multi-gigabyte generated artifacts.
+# Keep summaries, metadata, plots, and smaller OSM workload traces versioned.
+results/**/raw/
+results/experiment/REPORT.md
+
+# OS metadata
+.DS_Store

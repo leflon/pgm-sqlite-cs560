@@ -1,0 +1,12 @@
+# machine: cpu=Apple M1; physical_cores=8; logical_cores=8; detected_l3_bytes=0; effective_llc_bytes=12582912; effective_llc=Apple Silicon P-cluster shared L2 LLC (12 MiB P-cluster, 4 MiB E-cluster; no separate CPU L3 sysctl); ram_bytes=8589934592; os=Darwin 27.0.0 (arm64); sqlite=3.46.1; pgm_index_rev=c6fcf3d34e55eb0061b01e2f49dfcbdb711f1407; sosd_rev=f52f4cba01dfcd37f1574551fccef00198863b88
+dataset,setup,setup_name,query_type,query_count,llc_loads,llc_load_misses,misses_per_load,status
+uniform_dense_1000000,2,btree,point,1000000,,,,unavailable_not_linux
+uniform_dense_1000000,2,btree,range,10000,,,,unavailable_not_linux
+uniform_dense_1000000,3,pgm_eps16,point,1000000,,,,unavailable_not_linux
+uniform_dense_1000000,3,pgm_eps16,range,10000,,,,unavailable_not_linux
+uniform_dense_1000000,3,pgm_eps64,point,1000000,,,,unavailable_not_linux
+uniform_dense_1000000,3,pgm_eps64,range,10000,,,,unavailable_not_linux
+uniform_dense_1000000,3,pgm_eps256,point,1000000,,,,unavailable_not_linux
+uniform_dense_1000000,3,pgm_eps256,range,10000,,,,unavailable_not_linux
+uniform_dense_1000000,3,pgm_eps1024,point,1000000,,,,unavailable_not_linux
+uniform_dense_1000000,3,pgm_eps1024,range,10000,,,,unavailable_not_linux
