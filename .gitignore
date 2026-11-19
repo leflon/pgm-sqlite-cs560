@@ -8,10 +8,7 @@ __pycache__/
 data/
 third_party/
 
-# Full per-query latency CSVs are multi-gigabyte generated artifacts.
-# Keep summaries, metadata, plots, and smaller OSM workload traces versioned.
-results/**/raw/
-results/experiment/REPORT.md
+results
 
 # OS metadata
 .DS_Store

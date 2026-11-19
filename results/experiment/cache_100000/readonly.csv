@@ -1,4 +1,0 @@
-# machine: cpu=Apple M1; physical_cores=8; logical_cores=8; detected_l3_bytes=0; effective_llc_bytes=12582912; effective_llc=Apple Silicon P-cluster shared L2 LLC (12 MiB P-cluster, 4 MiB E-cluster; no separate CPU L3 sysctl); ram_bytes=8589934592; os=Darwin 27.0.0 (arm64); sqlite=3.46.1; pgm_index_rev=c6fcf3d34e55eb0061b01e2f49dfcbdb711f1407; sosd_rev=f52f4cba01dfcd37f1574551fccef00198863b88
-table,dataset,sqlite_rc,error_message,total_changes_before,total_changes_after,status
-v_btree,data/fb_200M_uint64,1,"table v_btree may not be modified",0,0,REJECTED
-v_pgm_eps64,data/fb_200M_uint64,1,"table v_pgm_eps64 may not be modified",0,0,REJECTED
