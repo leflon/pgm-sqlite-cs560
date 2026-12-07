@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -75,6 +76,8 @@ public:
      * or n if all keys are strictly less than target_key.
      */
     virtual size_t find_first_ge(int64_t target_key) const = 0;
+    // PGM overrides this to return the model prediction without a corrective search.
+    virtual size_t estimate_rank(int64_t key) const { return find_first_ge(key); }
 
     virtual size_t index_size_bytes() const = 0;
     virtual size_t segment_count_level0() const { return 0; }
@@ -263,9 +266,16 @@ public:
 
     size_t find_first_ge(int64_t target_key) const override {
         if (n_ == 0) return 0;
+        if (target_key == std::numeric_limits<int64_t>::max()) return n_;
         auto approx = pgm_.search(target_key);
         const int64_t* it = std::lower_bound(keys_ + approx.lo, keys_ + approx.hi, target_key);
         return static_cast<size_t>(it - keys_);
+    }
+
+    size_t estimate_rank(int64_t key) const override {
+        if (n_ == 0 || key <= keys_[0]) return 0;
+        if (key > keys_[n_ - 1]) return n_;
+        return std::min(n_, pgm_.search(key).pos);
     }
 
     size_t index_size_bytes() const override {

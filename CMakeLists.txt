@@ -24,6 +24,11 @@ target_compile_definitions(sqlite3_amalgamation PUBLIC
     SQLITE_THREADSAFE=1
 )
 target_compile_options(sqlite3_amalgamation PRIVATE -O3)
+find_package(Threads REQUIRED)
+target_link_libraries(sqlite3_amalgamation PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
+if(UNIX AND NOT APPLE)
+    target_link_libraries(sqlite3_amalgamation PUBLIC m)
+endif()
 
 # Common include paths for PGM-index (static header-only) and STX B-tree
 set(COMMON_INCLUDES
@@ -61,7 +66,11 @@ target_compile_definitions(pgm_sqlite_bench PRIVATE
     PGM_INDEX_REVISION="${PGM_INDEX_REVISION}"
     SOSD_REVISION="${SOSD_REVISION}"
 )
-target_link_libraries(pgm_sqlite_bench PRIVATE sqlite3_amalgamation pthread dl)
+target_link_libraries(pgm_sqlite_bench PRIVATE sqlite3_amalgamation)
+
+add_executable(pgm_index_study src/index_study.cpp src/pgm_vtab.cpp src/dataset.cpp)
+target_include_directories(pgm_index_study PRIVATE ${COMMON_INCLUDES})
+target_link_libraries(pgm_index_study PRIVATE sqlite3_amalgamation)
 
 # 3. Standalone SQLite CLI shell built from the same amalgamation source
 add_executable(sqlite3_shell
@@ -69,4 +78,13 @@ add_executable(sqlite3_shell
 )
 target_include_directories(sqlite3_shell PRIVATE third_party/sqlite)
 target_compile_options(sqlite3_shell PRIVATE -O3)
-target_link_libraries(sqlite3_shell PRIVATE sqlite3_amalgamation pthread dl)
+target_link_libraries(sqlite3_shell PRIVATE sqlite3_amalgamation)
+
+include(CTest)
+if(BUILD_TESTING)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME index_study COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/index_study.py"
+                 $<TARGET_FILE:pgm_index_study> $<TARGET_FILE:sqlite3_shell> $<TARGET_FILE:pgm_vtab_ext>)
+    endif()
+endif()

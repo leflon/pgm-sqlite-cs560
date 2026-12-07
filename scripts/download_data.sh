@@ -18,16 +18,24 @@ download_sosd_zst() {
     fi
     echo "Downloading $name (compressed SOSD source)..."
     curl -fL --retry 3 "$url" -o "$compressed"
+    # SOSD publishes the MD5 of the uncompressed count-and-keys file.
+    local unpacked actual
+    unpacked="$(mktemp "$DATA/.$name.XXXXXX")"
+    if ! zstd -d -c "$compressed" > "$unpacked"; then
+        rm -f "$unpacked"
+        return 1
+    fi
     if command -v md5sum >/dev/null 2>&1; then
-        actual="$(md5sum "$compressed" | awk '{print $1}')"
+        actual="$(md5sum "$unpacked" | awk '{print $1}')"
     else
-        actual="$(md5 -q "$compressed")"
+        actual="$(md5 -q "$unpacked")"
     fi
     if [[ "$actual" != "$md5_expected" ]]; then
         echo "Checksum mismatch for $name: expected $md5_expected, got $actual" >&2
+        rm -f "$unpacked"
         exit 1
     fi
-    zstd -d -f "$compressed" -o "$dest"
+    mv "$unpacked" "$dest"
     rm "$compressed"
 }
 

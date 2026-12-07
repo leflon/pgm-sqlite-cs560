@@ -8,11 +8,13 @@ SQLITE_EXTENSION_INIT1
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace {
 
@@ -23,6 +25,8 @@ constexpr int kPlanGe       = 1 << 1;
 constexpr int kPlanGt       = 1 << 2;
 constexpr int kPlanLe       = 1 << 3;
 constexpr int kPlanLt       = 1 << 4;
+
+enum class EstimateMode { Legacy, Fixed, Histogram, Pgm };
 
 struct PgmVtab {
     sqlite3_vtab base;
@@ -35,6 +39,9 @@ struct PgmVtab {
     const double* lons_ptr = nullptr;
     size_t num_rows = 0;
     bool is_osm = false;
+    EstimateMode estimator = EstimateMode::Legacy;
+    size_t histogram_stride = 1;
+    std::vector<int64_t> histogram;
 };
 
 struct PgmCursor {
@@ -64,14 +71,14 @@ std::string trim_quotes(const char* raw) {
 int pgm_vtab_connect(sqlite3* db, void* /*pAux*/, int argc, const char* const* argv,
                      sqlite3_vtab** ppVtab, char** pzErr) {
     // Expected syntax:
-    //   CREATE VIRTUAL TABLE <name> USING pgm_vtab(strategy, epsilon, source[, max_keys]);
+    //   CREATE VIRTUAL TABLE <name> USING pgm_vtab(strategy, epsilon, source[, max_keys[, estimator]]);
     // where:
     //   strategy: 'floor' | 'binary' | 'btree' | 'pgm'
     //   epsilon:  integer (used when strategy == 'pgm', e.g. 16, 64, 256, 1024; ignored otherwise)
     //   source:   'mem:<id>' | 'dense:<count>' | 'osm:<path>' | '<sosd_binary_path>'
-    if (argc < 6) {
+    if (argc < 6 || argc > 8) {
         *pzErr = sqlite3_mprintf(
-            "pgm_vtab requires at least 3 module arguments: (strategy, epsilon, source[, max_keys])");
+            "expected pgm_vtab(strategy, epsilon, source[, max_keys[, fixed|histogram|pgm]])");
         return SQLITE_ERROR;
     }
 
@@ -119,6 +126,26 @@ int pgm_vtab_connect(sqlite3* db, void* /*pAux*/, int argc, const char* const* a
         vtab->num_rows   = ds->size();
         vtab->is_osm     = ds->is_osm;
 
+        if (argc == 8) {
+            const std::string estimator = trim_quotes(argv[7]);
+            if (estimator == "fixed") {
+                vtab->estimator = EstimateMode::Fixed;
+            } else if (estimator == "histogram") {
+                vtab->estimator = EstimateMode::Histogram;
+                vtab->histogram_stride = ds->size() == 0 ? 1 : 1 + (ds->size() - 1) / 64;
+                for (size_t i = 0; i < ds->size(); i += vtab->histogram_stride) {
+                    vtab->histogram.push_back(ds->keys[i]);
+                }
+            } else if (estimator == "pgm" && strat_arg == "pgm") {
+                vtab->estimator = EstimateMode::Pgm;
+            } else {
+                throw std::invalid_argument("expected fixed, histogram or pgm (with a PGM strategy)");
+            }
+            if (sqlite3_libversion_number() < 3038000) {
+                throw std::runtime_error("planner experiments require SQLite 3.38 or newer");
+            }
+        }
+
         if (strat_arg == "floor") {
             vtab->strategy = std::make_unique<FloorStrategy>(vtab->keys_ptr, vtab->num_rows);
         } else if (strat_arg == "binary") {
@@ -163,7 +190,43 @@ int pgm_vtab_disconnect(sqlite3_vtab* pVtab) {
     return SQLITE_OK;
 }
 
-int pgm_vtab_best_index(sqlite3_vtab* /*pVtab*/, sqlite3_index_info* pInfo) {
+// Estimate lower_bound(key) using equally spaced rank samples. Interpolate in key
+// space between samples, including the last partial bucket. Duplicates may share a rank estimate.
+size_t histogram_rank(const PgmVtab& v, int64_t key) {
+    if (v.num_rows == 0 || key <= v.keys_ptr[0]) return 0;
+    if (key > v.keys_ptr[v.num_rows - 1]) return v.num_rows;
+    auto upper = std::lower_bound(v.histogram.begin(), v.histogram.end(), key);
+    size_t hi = upper == v.histogram.end() ? v.num_rows - 1
+        : static_cast<size_t>(upper - v.histogram.begin()) * v.histogram_stride;
+    int64_t hi_key = upper == v.histogram.end() ? v.keys_ptr[hi] : *upper;
+    if (hi_key == key) return hi;
+    size_t lo = static_cast<size_t>(upper - v.histogram.begin() - 1) * v.histogram_stride;
+    int64_t lo_key = *std::prev(upper);
+    // Unsigned subtraction preserves the distance across the signed integer boundary.
+    uint64_t offset = static_cast<uint64_t>(key) - static_cast<uint64_t>(lo_key);
+    uint64_t width = static_cast<uint64_t>(hi_key) - static_cast<uint64_t>(lo_key);
+    return lo + static_cast<size_t>(static_cast<long double>(offset) / width * (hi - lo));
+}
+
+// Convert each operator to a half-open rank boundary. Parameters and join columns
+// can be unavailable at prepare time, in which case the estimate falls back to fixed.
+bool bound_rank(const PgmVtab& v, sqlite3_index_info* info, int index, bool after, size_t& rank) {
+    if (index < 0) return true;
+    sqlite3_value* rhs = nullptr;
+    if (sqlite3_vtab_rhs_value(info, index, &rhs) != SQLITE_OK ||
+        sqlite3_value_type(rhs) != SQLITE_INTEGER) return false;
+    int64_t key = sqlite3_value_int64(rhs);
+    if (after && key == std::numeric_limits<int64_t>::max()) {
+        rank = v.num_rows;
+    } else {
+        key += after ? 1 : 0;
+        rank = v.estimator == EstimateMode::Pgm ? v.strategy->estimate_rank(key) : histogram_rank(v, key);
+    }
+    return true;
+}
+
+int pgm_vtab_best_index(sqlite3_vtab* pVtab, sqlite3_index_info* pInfo) {
+    const auto& v = *reinterpret_cast<const PgmVtab*>(pVtab);
     int eq_idx = -1;
     int lower_idx = -1;
     int lower_flag = 0;
@@ -240,7 +303,28 @@ int pgm_vtab_best_index(sqlite3_vtab* /*pVtab*/, sqlite3_index_info* pInfo) {
         }
     }
 
-    // Keys are stored strictly sorted ascending on column 0
+    if (v.estimator != EstimateMode::Legacy) {
+        const bool full_scan = pInfo->idxNum == kPlanFullScan;
+        size_t rows = full_scan ? v.num_rows : std::min<size_t>(v.num_rows, eq_idx >= 0 ? 1 : 100);
+        if (!full_scan && v.estimator != EstimateMode::Fixed) {
+            size_t lo = 0, hi = v.num_rows;
+            const bool equality = eq_idx >= 0;
+            const bool after_lower = !equality && lower_flag == kPlanGt;
+            const bool after_upper = equality || upper_flag == kPlanLe;
+            if (bound_rank(v, pInfo, equality ? eq_idx : lower_idx, after_lower, lo) &&
+                bound_rank(v, pInfo, equality ? eq_idx : upper_idx, after_upper, hi)) {
+                rows = hi > lo ? hi - lo : 0;
+            }
+        }
+        // Charge at least one row of work even for an estimated empty range.
+        pInfo->estimatedRows = static_cast<sqlite3_int64>(std::max<size_t>(1, rows));
+        pInfo->estimatedCost = (full_scan ? 0.0 : 10.0) + static_cast<double>(pInfo->estimatedRows);
+        pInfo->idxStr = sqlite3_mprintf("rows=%lld", pInfo->estimatedRows);
+        if (!pInfo->idxStr) return SQLITE_NOMEM;
+        pInfo->needToFreeIdxStr = 1;
+    }
+
+    // Keys are stored in ascending order on column 0.
     if (pInfo->nOrderBy == 1 && pInfo->aOrderBy[0].iColumn == 0 && !pInfo->aOrderBy[0].desc) {
         pInfo->orderByConsumed = 1;
     }

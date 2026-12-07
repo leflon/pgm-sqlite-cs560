@@ -75,8 +75,8 @@ followed by `cmake --build build --parallel`.
 
 `download_data.sh` fetches the SOSD `fb_200M_uint64` and
 `wiki_ts_200M_uint64` data files, the SOSD dense/uniform synthetic file, and a
-single Washington, D.C. Geofabrik OSM extract. SOSD compressed archives are
-MD5-checked before decompression. The dense generator's exact construction is
+single Washington, D.C. Geofabrik OSM extract. The download script verifies the
+MD5 of each decompressed SOSD file before publishing it. The dense generator's exact construction is
 in the pinned `third_party/SOSD/gen_uniform.py`: `np.arange(42, N + 42,
 dtype=uint64)` for the dense case. The random seed is 42; dense generation
 doesn't consume random draws.
@@ -259,3 +259,118 @@ counter limitation rather than inferring cache misses from latency.
 The OSM case study uses a Washington, D.C. Geofabrik extract. No brief for a
 second applied domain was included, so the runner uses SOSD Wikipedia
 timestamps as an explicitly labeled time-series proxy.
+
+## Index selection and join planning experiments
+
+Build the study with the same pinned dependencies as the main benchmark. The
+study defaults to a reproducible skewed integer dataset. Use `--source dense`,
+a SOSD binary path, or `osm:PATH` to select another input. For SOSD files,
+`--n` uses the main benchmark's rank sampling.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel --target pgm_index_study pgm_vtab_ext sqlite3_shell
+ctest --test-dir build --output-on-failure
+
+./build/pgm_index_study cost --source data/fb_200M_uint64 --n 1000000 \
+  --session 10000,0 --session 100000,0 --session 250000,0 --session 400000,0 \
+  --session 600000,0 --session 1000000,0 \
+  --session 9900,100 --repeats 7 --seed 560 --output-dir results/study/fb
+python3 scripts/index_cost.py results/study/fb/cost_sessions.csv \
+  --budget-bytes 4096 --queries 1000000
+python3 scripts/index_cost.py results/study/fb/cost_sessions.csv \
+  --budget-bytes 4096 --queries 10000 --range-share 0.01
+./build/pgm_index_study planner --source data/fb_200M_uint64 --n 1000000 \
+  --repeats 11 --seed 560 --output-dir results/study/fb
+```
+
+### Choosing a search strategy
+
+`index_cost.py` selects among binary search and the measured PGM epsilon values.
+It filters on additional index bytes, then minimizes setup time plus the
+number of point and range queries multiplied by their respective mean costs.
+Ties favor the smaller index. The break-even column gives the integer query
+counts at which a candidate costs at most as much as binary at the specified
+mix. The script also accepts an existing benchmark `summary.csv`, with optional
+adjacent `metadata.json` for exact query counts. Those historical profiles use
+index build time and SQL stepping time under the original benchmark's timing rules.
+
+In a new study, each `--session POINTS,RANGES` shares one calibration. Each
+repeat calibrates 20,000 points and 256 ranges on the same input distribution
+as the original benchmark. Held-out query seeds are disjoint from the
+calibration seeds. Each candidate starts with a fresh connection and gets the same queries,
+their execution order is shuffled, and result checksums must agree.
+The session timer begins before virtual-table creation, includes index construction,
+statement preparation, binding and consuming all rows, and ends after the final query.
+Loading the common sorted arrays and generating queries happen beforehand.
+The selector takes the median calibration coefficients across repeats. It
+reports the observed median and the cost of its choice relative to the fastest
+eligible candidate whenever the requested mix matches a held-out session.
+
+### Estimating rows for the SQLite planner
+
+The optional fifth module argument selects `fixed`, `histogram`, or `pgm`.
+For example, `CREATE VIRTUAL TABLE v USING pgm_vtab(pgm,64,'dense:100000',0,pgm)`
+uses the PGM model's rank predictions during planning. Omitting the estimator
+selects the original cost model. The experimental modes use the same
+cost formula, adding a seek charge to the estimated number of rows. Fixed uses 100
+for ranges, capped at the table size. Histogram linearly interpolates between
+up to 64 equally spaced rank samples. PGM subtracts the predicted ranks of the
+two range boundaries. SQLite receives a minimum estimate of one row. An
+unavailable or non-integer bound uses the fixed estimate. The PGM rank estimate
+requires a PGM search strategy and the opt-in modes require SQLite 3.38 or newer.
+
+The planner study keeps the physical search strategy at PGM ε=64. It joins to an
+analyzed SQLite table containing sampled keys, tries three widths at three
+positions, and checks each join count against the sorted dataset. `planner.csv`
+records the range-only estimate, actual range cardinality, actual join result,
+the join's `EXPLAIN QUERY PLAN`, prepare time, execution time and their sum.
+At each repeat the estimators and range cases run in shuffled order.
+
+### Measurements on the Windows study host
+
+The Release build used SQLite 3.46.1 and Clang 18.1.6 on a Windows x64 AMD
+Ryzen 9 9900X. Both datasets contained one million evenly rank-sampled keys
+from their verified 200M-key SOSD files. The Wikipedia source here is
+`wiki_ts_200M_uint64`; the earlier M1 report used `wiki_ts_5M_uint64`.
+
+For each dataset the cost experiment used the seven workloads in the command
+above, seven repeats, and two independent base seeds (560 and 2026). A match
+means the selector picked the eligible candidate with the lowest held-out
+median session time. The same recordings support each memory budget.
+
+| Additional index budget | Matches across 28 dataset/workload/seed combinations |
+| --- | ---: |
+| 512 B | 27 |
+| 4 KiB | 28 |
+| 64 KiB | 28 |
+
+With a 4 KiB budget, the estimated Facebook point-query break-even for PGM
+ε=64 was 263,999 queries with seed 560 and 288,936 with seed 2026. The fastest
+choice changed between the measured 250K and 400K sessions for both seeds.
+At 1M queries, seed 560 gave 245.79 ms for binary and 220.14 ms for PGM;
+seed 2026 gave 244.25 ms and 221.68 ms respectively. On Wikipedia the
+7,360-byte ε=64 model exceeded this budget and binary won all seven workloads
+for both seeds. At 512 B the selector missed the Facebook 600K point session
+for seed 560 by 1.92 ms. An earlier five-workload Facebook pilot estimated a
+515K break-even and missed at 400K, illustrating the sensitivity to calibration.
+
+For the planner experiment, each dataset used nine literal ranges and eleven
+repeats with seed 560. All 594 join results matched independently counted
+source rows. The table shows mean absolute cardinality error across the three
+starting positions, followed by the median wall time to prepare and execute
+the join across positions and repeats.
+
+| Dataset and actual range size | Fixed error (rows) | Histogram error | PGM error | Fixed / histogram / PGM time (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| Facebook, 10 | 90 | 4.7 | 4.0 | 2.6 / 3.2 / 3.2 |
+| Facebook, 10,000 | 9,900 | 50.0 | 23.0 | 3.9 / 4.2 / 4.2 |
+| Facebook, 500,000 | 499,900 | 35.3 | 45.3 | 79.1 / 82.3 / 81.6 |
+| Wikipedia, 10 | 90 | 3.0 | 3.0 | 2.4 / 3.1 / 3.1 |
+| Wikipedia, 10,000 | 9,900 | 37.3 | 53.3 | 3.9 / 4.1 / 4.1 |
+| Wikipedia, 500,000 | 499,900 | 243.0 | 18.7 | 85.5 / 90.1 / 89.5 |
+
+Histogram and PGM changed the outer join loop from the probe table to the
+virtual table for all six narrow ranges. Fixed estimation had the lowest
+median total time at all six dataset/width pairs. These joins demonstrate
+an improvement in row estimates and the cost of acting on them for this fixture.
