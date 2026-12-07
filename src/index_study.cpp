@@ -69,15 +69,33 @@ void cost_study(const Options& o, const Dataset& ds, std::ostream& out) {
     run_cost(o, ds, out, [&](const Candidate& candidate, const CostQueries& queries) {
         Db db;
         CostTiming t;
+        const bool native = candidate.strategy == "native_index";
+        if (native) {
+            exec_sql(db.get(), "CREATE VIRTUAL TABLE input_rows USING pgm_vtab(binary,0,mem:study,0)");
+            // Preserve the source row rank returned by the OSM point workload.
+            const std::string columns = ds.is_osm ? "rowid AS rowid,node_id,lat,lon" : "key,val";
+            exec_sql(db.get(), "CREATE TABLE subject AS SELECT " + columns + " FROM input_rows ORDER BY " + key);
+        }
         const auto start = Clock::now();
-        create_subject(db.get(), candidate);
+        if (native) {
+            exec_sql(db.get(), "CREATE INDEX subject_key ON subject(" + key + ")");
+            t.build_ns = ns_since(start);
+            t.name = candidate.strategy;
+        } else {
+            create_subject(db.get(), candidate);
+        }
         Statement point(db.get(), point_sql), range(db.get(), range_sql);
         time_reads(t, start, queries, [&](const auto& batch) { return execute_reads(point, range, batch); });
+        if (native) return t;
         VtabStats stats;
         if (!get_vtab_stats("subject", &stats)) throw std::runtime_error("missing strategy statistics");
         t.name = stats.strategy_name;
         t.bytes = stats.index_bytes;
         t.build_ns = stats.build_time_ns;
+#ifdef PGM_PROFILE_SEEKS
+        t.seek_calls = stats.seek_profile->calls;
+        t.seek_ns = stats.seek_profile->ns;
+#endif
         return t;
     });
 }

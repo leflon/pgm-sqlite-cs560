@@ -46,7 +46,8 @@ uint64_t read_batch(PreparedStatement& point, PreparedStatement& range, const st
 CostTiming measure_cost(const Dataset& ds, const Candidate& candidate, const CostQueries& queries) {
     Session session;
     auto& conn = session.connection;
-    const bool native = candidate.strategy == "native_zonemap" || candidate.strategy == "native_art";
+    const bool build_native_index = candidate.strategy == "native_art" || candidate.strategy == "native_index";
+    const bool native = build_native_index || candidate.strategy == "native_zonemap";
     shared_ptr<ScanSource> source;
     if (native) {
         // Like the input arrays, the native sorted table is populated before timing. ART construction is timed.
@@ -58,7 +59,7 @@ CostTiming measure_cost(const Dataset& ds, const Candidate& candidate, const Cos
     auto start = Clock::now();
     if (native) {
         timing.name = candidate.strategy;
-        if (candidate.strategy == "native_art") {
+        if (build_native_index) {
             checked(conn.Query("CREATE INDEX subject_art ON subject(key)"));
             timing.build_ns = ns_since(start);
         }
@@ -75,6 +76,12 @@ CostTiming measure_cost(const Dataset& ds, const Candidate& candidate, const Cos
     time_reads(timing, start, queries, [&](const auto& batch) { return read_batch(*point, *range, batch); });
     if (!native && source->seeks != queries.points.size() + queries.ranges.size())
         throw std::runtime_error("DuckDB did not use a bounded index scan for every lookup");
+#ifdef PGM_PROFILE_SEEKS
+    if (!native) {
+        timing.seek_calls = source->index->seek_profile->calls;
+        timing.seek_ns = source->index->seek_profile->ns;
+    }
+#endif
     return timing;
 }
 

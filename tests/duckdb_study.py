@@ -50,6 +50,32 @@ def main():
                 assert row["checksum"] == duck_rows[key]["checksum"], key
                 assert row["index_bytes"] == duck_rows[key]["index_bytes"], key
 
+            for option, names in (("--shared-candidates", {"binary", "sparse_stride7", "pgm_eps64"}),
+                                  ("--reference-candidates", {"binary", "pgm_eps64", "btree", "native_index"})):
+                paired = {}
+                for name, exe in (("sqlite", sqlite), ("duckdb", duckdb)):
+                    dest = root / option / name
+                    run(*command, "--engine", name, "--build-dir", exe.parent, *args, option, "--output-dir", dest)
+                    paired[name] = costs(dest / "cost_sessions.csv")
+                assert len(paired["sqlite"]) == 4 * len(names)
+                assert {k[-1] for k in paired["sqlite"]} == names
+                assert list(paired["duckdb"]) == list(paired["sqlite"])
+                for key, row in paired["sqlite"].items():
+                    other = paired["duckdb"][key]
+                    assert row["checksum"] == other["checksum"] == duck_rows[(*key[:-1], "binary")]["checksum"]
+                    assert row["index_bytes"] == other["index_bytes"]
+                    if key[-1] == "native_index":
+                        assert row["index_bytes"] == ""
+                    if key[-1] == "btree":
+                        assert int(row["index_bytes"]) > 0
+                    for observation in (row, other):
+                        if "seek_calls" in observation:
+                            if key[-1] == "native_index":
+                                assert observation["seek_calls"] == observation["seek_ns"] == ""
+                            else:
+                                assert int(observation["seek_calls"]) == int(row["point_queries"]) + int(row["range_queries"])
+                                assert 0 <= int(observation["seek_ns"]) <= int(observation["total_ns"]) - int(observation["setup_ns"])
+
         bad = subprocess.run([*command, "--engine", "duckdb", "--build-dir", str(duckdb.parent), "planner"],
                              capture_output=True, text=True)
         assert bad.returncode and "--engine sqlite" in bad.stderr and file.read_bytes() == original

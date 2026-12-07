@@ -178,6 +178,9 @@ int pgm_vtab_connect(sqlite3* db, void* /*pAux*/, int argc, const char* const* a
         stats.segment_sizeof   = vtab->strategy->segment_sizeof();
         stats.tree_height      = vtab->strategy->tree_height();
         stats.build_time_ns    = vtab->strategy->build_time_ns();
+#ifdef PGM_PROFILE_SEEKS
+        stats.seek_profile = vtab->strategy->seek_profile;
+#endif
 
         {
             std::lock_guard<std::mutex> lock(g_stats_mutex);
@@ -365,7 +368,7 @@ int pgm_vtab_filter(sqlite3_vtab_cursor* pCursor, int idxNum, const char* /*idxS
     // original sorted arrays, keeping xColumn/xNext identical across setups.
     if (idxNum == kPlanEq && argc >= 1) {
         int64_t target = sqlite3_value_int64(argv[0]);
-        cur->idx = vtab->strategy->find_first_ge(target);
+        cur->idx = vtab->strategy->seek_lower_bound(target);
         cur->upper_bound_key = target;
         cur->has_upper_bound = true;
         return SQLITE_OK;
@@ -383,7 +386,7 @@ int pgm_vtab_filter(sqlite3_vtab_cursor* pCursor, int idxNum, const char* /*idxS
             }
             lo += 1;
         }
-        cur->idx = vtab->strategy->find_first_ge(lo);
+        cur->idx = vtab->strategy->seek_lower_bound(lo);
     } else {
         cur->idx = 0;
     }

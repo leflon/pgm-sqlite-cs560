@@ -15,6 +15,8 @@ inline uint64_t ns_since(Clock::time_point start) {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - start).count();
 }
 
+enum class CandidateSet { Default, Shared, Reference };
+
 struct Options {
     std::string mode, source = "skew";
     fs::path output;
@@ -22,6 +24,7 @@ struct Options {
     fs::path ways;
     std::string trace_order = "way";
     size_t calibration_queries = 20'000, queries = 100'000, budget_bytes = 65'536, sparse_stride = 256;
+    CandidateSet candidate_set = CandidateSet::Default;
     std::pair<size_t, size_t> calibration_session{20'000, 256};
     std::vector<std::pair<size_t, size_t>> sessions;
 };
@@ -46,6 +49,9 @@ struct CostTiming {
     std::string name;
     std::optional<size_t> bytes;
     uint64_t build_ns = 0, setup_ns = 0, point_ns = 0, range_ns = 0, total_ns = 0, checksum = 0;
+#ifdef PGM_PROFILE_SEEKS
+    uint64_t seek_calls = 0, seek_ns = 0;
+#endif
 };
 
 // Start after opening the engine and loading the common data. Setup includes the index and prepared SQL.

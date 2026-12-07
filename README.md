@@ -51,6 +51,31 @@ python3 scripts/run_study.py --engine duckdb cost --source skew --n 100000 --cal
 
 The launcher builds the selected executable on first use in `build/study-<engine>/`. Use `--build-dir` for an existing CMake build. Rebuild it with `cmake --build` after editing C++ sources. Results go to `results/compare/<engine>/`. Set `--results-root PATH` to retain a new pair of runs, or `--output-dir PATH` to set an exact output directory. The shell entry point also accepts `--engine`. With no arguments, `./scripts/run_experiments.sh` runs the original SQLite experiment suite.
 
+### Run the paired comparison
+
+After preparing the Facebook, Wikipedia and Washington DC OSM inputs, this command builds both engines in one Release build and runs them sequentially with the same inputs, seeds and candidate order.
+
+```sh
+python3 scripts/run_paired_study.py --build-dir build/engines --profile-build-dir build/paired-seeks --results-root results/paired-study
+```
+
+| Question | Input and held-out workload | Repeats per engine |
+| --- | --- | --- |
+| When does lookup volume repay index construction? | 1M Facebook or Wikipedia keys, 1K / 10K / 100K / 400K point queries | 7 |
+| Which strategy wins on range lookups? | 1M Facebook keys, 20 or 200 range queries | 3 |
+| Which strategy wins on a mixed session? | 1M Facebook keys, 1K point + 20 range or 10K point + 200 range queries | 3 |
+| How does PGM compare with B+tree and a native index? | 1M Facebook or Wikipedia keys, 1K point + 20 range queries with binary, PGM ε=64, STX B+tree and a native secondary index | 3 |
+| Does testing candidates pay off on real coordinates? | OSM, 500 or 20K references in way or shuffled order, 120 calibration references, 64 KiB index budget | 3 |
+| Does a faster lower-bound seek carry through to SQL execution? | 1M Facebook or Wikipedia keys, 10K point queries with both seek and SQL execution time recorded in a separate build | 4 |
+
+The `cost --shared-candidates` option selects binary search, PGM ε=64 and sparse index before shuffling the candidates. The paired study uses sparse stride 123 for cost and derives the trace stride from the byte budget. Within each repeat, range-only and mixed sessions use the same range bounds at each size. Cost totals include index construction, SQL preparation and fetching results. The OSM comparison charges candidate calibration to the selection policy.
+
+In the `cost --reference-candidates` study both engines load the sorted native table before timing. The session includes secondary index construction. The native comparison uses SQLite's B-tree and DuckDB's ART.
+
+Raw CSVs reside in `{facebook,wikipedia,range,mixed}/<engine>/`, `reference/<dataset>/<engine>/` and `osm/<order>-<queries>/<engine>/` under the result directory. The launcher validates the comparison before publishing the directory. Choose a fresh `--results-root` for another run. An interrupted run retains its partial CSVs in the sibling `.partial` directory.
+
+The separate profile build enables `PGM_PROFILE_SEEKS`. Its CSVs go in `seek/<dataset>/<engine>/`. The main sessions keep the per-seek timer off. Omit `--profile-build-dir` to skip the diagnostic on both engines. The validated summaries are `cost_summary.csv` for the SQL sessions and `trace_summary.csv` for the OSM selection policy. Wins in those files compare observations from the same repeat.
+
 | Mode | SQLite | DuckDB |
 | --- | --- | --- |
 | `cost` | Binary, sparse and PGM session costs | Same strategies and two native table controls |

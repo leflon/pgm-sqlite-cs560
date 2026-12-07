@@ -8,6 +8,8 @@ ScanSource::ScanSource(const Dataset& data, const study::Candidate& candidate) :
         index = std::make_unique<BinarySearchStrategy>(data.keys.data(), data.size());
     else if (candidate.strategy == "sparse")
         index = std::make_unique<SparseIndexStrategy>(data.keys.data(), data.size(), candidate.parameter);
+    else if (candidate.strategy == "btree")
+        index = std::make_unique<BTreeStrategy>(data.keys.data(), data.size());
     else if (candidate.strategy == "pgm")
         index = create_pgm_strategy(candidate.parameter, data.keys.data(), data.size());
     else
@@ -37,7 +39,7 @@ unique_ptr<FunctionData> bind(ClientContext&, TableFunctionBindInput& input,
 }
 
 struct Cursor : GlobalTableFunctionState {
-    vector<column_t> columns;
+    vector<column_t> output_columns;
     size_t pos = 0;
     int64_t low = std::numeric_limits<int64_t>::min();
     int64_t high = std::numeric_limits<int64_t>::max();
@@ -96,16 +98,23 @@ struct Cursor : GlobalTableFunctionState {
 unique_ptr<GlobalTableFunctionState> init(ClientContext&, TableFunctionInitInput& input) {
     auto& source = *input.bind_data->Cast<Binding>().source;
     auto cursor = make_uniq<Cursor>();
-    cursor->columns = input.column_ids;
     if (input.filters) {
         for (const auto& entry : input.filters->filters) {
-            if (cursor->columns.at(entry.first) != 0) throw InternalException("unexpected non-key filter");
+            if (input.column_ids.at(entry.first) != 0) throw InternalException("unexpected non-key filter");
             cursor->apply(*entry.second);
         }
     }
+    // Filter and projection IDs both index the scan columns. Only projected columns leave the scan.
+    if (input.projection_ids.empty()) {
+        cursor->output_columns = std::move(input.column_ids);
+    } else {
+        cursor->output_columns.reserve(input.projection_ids.size());
+        for (auto projection : input.projection_ids)
+            cursor->output_columns.push_back(input.column_ids.at(projection));
+    }
     if (cursor->empty || cursor->low > cursor->high) cursor->pos = source.data.size();
     else if (cursor->has_lower) {
-        cursor->pos = source.index->find_first_ge(cursor->low);
+        cursor->pos = source.index->seek_lower_bound(cursor->low);
         ++source.seeks;
     }
     return std::move(cursor);
@@ -120,8 +129,8 @@ void scan(ClientContext&, TableFunctionInput& input, DataChunk& out) {
     const size_t count = cursor.pos - first;
     out.SetCardinality(count);
     if (!count) return;
-    for (idx_t col = 0; col < cursor.columns.size(); ++col) {
-        const auto id = cursor.columns[col];
+    for (idx_t col = 0; col < cursor.output_columns.size(); ++col) {
+        const auto id = cursor.output_columns[col];
         auto& vec = out.data[col];
         if (id == 0)
             std::copy_n(data.keys.data() + first, count, FlatVector::GetData<int64_t>(vec));
@@ -140,6 +149,7 @@ void register_scan(duckdb::Connection& connection, const duckdb::shared_ptr<Scan
     function.function_info = source;
     function.projection_pushdown = true;
     function.filter_pushdown = true;
+    function.filter_prune = true;
     function.supports_pushdown_type = [](const duckdb::FunctionData&, duckdb::idx_t col) { return col == 0; };
     // Destroy via the SDK's virtual base destructor, including when linking the Windows DLL.
     std::unique_ptr<duckdb::CreateFunctionInfo> info(new duckdb::CreateTableFunctionInfo(std::move(function)));

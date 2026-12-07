@@ -18,17 +18,25 @@ Options options(int argc, char** argv, fs::path default_output) {
                      std::string(argv[1]) != "trace"))
         throw std::invalid_argument("study mode: cost|planner|trace [--source skew|dense|SOSD_PATH|osm:PATH] "
             "[--n N] [--session POINTS,RANGES] [--calibration-session POINTS,RANGES] "
-            "[--sparse-stride N] [--repeats N] [--seed N] [--output-dir PATH]; "
+            "[--sparse-stride N] [--shared-candidates|--reference-candidates] [--repeats N] [--seed N] [--output-dir PATH]; "
             "trace: --source osm:PATH --ways TSV [--calibration-queries K] [--queries Q] "
             "[--budget-bytes B] [--order way|shuffled]");
     Options o;
     o.output = std::move(default_output);
     o.mode = argv[1];
     if (o.mode == "trace") o.n = 0;
-    for (int i = 2; i < argc; i += 2) {
+    for (int i = 2; i < argc; ++i) {
         std::string key = argv[i];
+        if (key == "--shared-candidates" || key == "--reference-candidates") {
+            if (o.mode != "cost") throw std::invalid_argument(key + " requires cost mode");
+            const auto set = key == "--shared-candidates" ? CandidateSet::Shared : CandidateSet::Reference;
+            if (o.candidate_set != CandidateSet::Default && o.candidate_set != set)
+                throw std::invalid_argument("choose one cost candidate set");
+            o.candidate_set = set;
+            continue;
+        }
         if (i + 1 == argc) throw std::invalid_argument("missing value for " + key);
-        std::string value = argv[i + 1];
+        std::string value = argv[++i];
         if (key == "--source") o.source = value;
         else if (key == "--output-dir") o.output = value;
         else if (key == "--n") o.n = number(value);
@@ -54,6 +62,8 @@ Options options(int argc, char** argv, fs::path default_output) {
         else throw std::invalid_argument("unknown option: " + key);
     }
     if (!o.repeats) throw std::invalid_argument("--repeats must be positive");
+    if (o.candidate_set == CandidateSet::Shared && !o.sparse_stride)
+        throw std::invalid_argument("--shared-candidates requires a positive sparse stride");
     if (o.mode == "trace" && (o.source.compare(0, 4, "osm:") != 0 || o.ways.empty() ||
                               !o.queries || !o.calibration_queries ||
                               (o.trace_order != "way" && o.trace_order != "shuffled")))
@@ -90,11 +100,22 @@ std::string csv_field(const std::string& value) {
 void run_cost(const Options& o, const Dataset& ds, std::ostream& out, const MeasureCost& measure,
               const std::vector<Candidate>& references) {
     out << "dataset,n,phase,repeat,seed,setup_name,index_bytes,build_time_ns,setup_ns,point_queries,"
-           "range_queries,point_total_ns,range_total_ns,total_ns,checksum\n";
+           "range_queries,point_total_ns,range_total_ns,total_ns,checksum";
+#ifdef PGM_PROFILE_SEEKS
+    out << ",seek_calls,seek_ns";
+#endif
+    out << '\n';
     std::mt19937_64 order(o.seed);
-    std::vector<Candidate> candidates{{"binary", 0}, {"pgm", 16}, {"pgm", 64}, {"pgm", 256}, {"pgm", 1024}};
-    if (o.sparse_stride) candidates.push_back({"sparse", o.sparse_stride});
-    candidates.insert(candidates.end(), references.begin(), references.end());
+    std::vector<Candidate> candidates;
+    if (o.candidate_set == CandidateSet::Shared) {
+        candidates = {{"binary", 0}, {"pgm", 64}, {"sparse", o.sparse_stride}};
+    } else if (o.candidate_set == CandidateSet::Reference) {
+        candidates = {{"binary", 0}, {"pgm", 64}, {"btree", 0}, {"native_index", 0}};
+    } else {
+        candidates = {{"binary", 0}, {"pgm", 16}, {"pgm", 64}, {"pgm", 256}, {"pgm", 1024}};
+        if (o.sparse_stride) candidates.push_back({"sparse", o.sparse_stride});
+        candidates.insert(candidates.end(), references.begin(), references.end());
+    }
     auto sessions = o.sessions;
     sessions.insert(sessions.begin(), o.calibration_session);
     for (size_t batch = 0; batch < sessions.size(); ++batch) {
@@ -123,7 +144,17 @@ void run_cost(const Options& o, const Dataset& ds, std::ostream& out, const Meas
                 if (timing.bytes) out << *timing.bytes;
                 out << ',' << timing.build_ns << ',' << timing.setup_ns << ',' << points.size() << ',' << ranges.size() << ','
                     << (calibration ? std::to_string(timing.point_ns) : "") << ','
-                    << (calibration ? std::to_string(timing.range_ns) : "") << ',' << timing.total_ns << ',' << timing.checksum << '\n';
+                    << (calibration ? std::to_string(timing.range_ns) : "") << ',' << timing.total_ns << ',' << timing.checksum;
+#ifdef PGM_PROFILE_SEEKS
+                if (timing.bytes) {
+                    if (timing.seek_calls != points.size() + ranges.size())
+                        throw std::runtime_error("expected one lower-bound seek per query: " + timing.name);
+                    out << ',' << timing.seek_calls << ',' << timing.seek_ns;
+                } else {
+                    out << ",,";
+                }
+#endif
+                out << '\n';
             }
         }
     }
