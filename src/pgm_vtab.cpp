@@ -6,6 +6,7 @@ SQLITE_EXTENSION_INIT1
 #endif
 
 #include <algorithm>
+#include <charconv>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
@@ -73,8 +74,8 @@ int pgm_vtab_connect(sqlite3* db, void* /*pAux*/, int argc, const char* const* a
     // Expected syntax:
     //   CREATE VIRTUAL TABLE <name> USING pgm_vtab(strategy, epsilon, source[, max_keys[, estimator]]);
     // where:
-    //   strategy: 'floor' | 'binary' | 'btree' | 'pgm'
-    //   epsilon:  integer (used when strategy == 'pgm', e.g. 16, 64, 256, 1024; ignored otherwise)
+    //   strategy: 'floor' | 'binary' | 'btree' | 'pgm' | 'sparse'
+    //   epsilon:  PGM epsilon or the positive block stride for a sparse index
     //   source:   'mem:<id>' | 'dense:<count>' | 'osm:<path>' | '<sosd_binary_path>'
     if (argc < 6 || argc > 8) {
         *pzErr = sqlite3_mprintf(
@@ -150,6 +151,13 @@ int pgm_vtab_connect(sqlite3* db, void* /*pAux*/, int argc, const char* const* a
             vtab->strategy = std::make_unique<FloorStrategy>(vtab->keys_ptr, vtab->num_rows);
         } else if (strat_arg == "binary") {
             vtab->strategy = std::make_unique<BinarySearchStrategy>(vtab->keys_ptr, vtab->num_rows);
+        } else if (strat_arg == "sparse") {
+            const std::string arg = trim_quotes(argv[4]);
+            size_t stride = 0;
+            const auto parsed = std::from_chars(arg.data(), arg.data() + arg.size(), stride);
+            if (parsed.ec != std::errc{} || parsed.ptr != arg.data() + arg.size() || !stride)
+                throw std::invalid_argument("sparse block stride must be a positive integer");
+            vtab->strategy = std::make_unique<SparseIndexStrategy>(vtab->keys_ptr, vtab->num_rows, stride);
         } else if (strat_arg == "btree") {
             vtab->strategy = std::make_unique<BTreeStrategy>(vtab->keys_ptr, vtab->num_rows);
         } else if (strat_arg == "pgm") {

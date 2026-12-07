@@ -1,10 +1,13 @@
 #include "bench_support.hpp"
+#include "way_trace.hpp"
 
 #include <array>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <tuple>
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -31,6 +34,7 @@ public:
     void bind(int at, int64_t value) { check_sql(sqlite3_bind_int64(stmt_, at, value), db_, "bind"); }
     void reset() { check_sql(sqlite3_reset(stmt_), db_, "reset"); }
     int64_t integer(int col) const { return sqlite3_column_int64(stmt_, col); }
+    double real(int col) const { return sqlite3_column_double(stmt_, col); }
     std::string text(int col) const {
         return reinterpret_cast<const char*>(sqlite3_column_text(stmt_, col));
     }
@@ -43,6 +47,9 @@ struct Options {
     std::string mode, source = "skew";
     fs::path output = "results/study";
     size_t n = 100'000, repeats = 5, seed = 560;
+    fs::path ways;
+    std::string trace_order = "way";
+    size_t calibration_queries = 20'000, queries = 100'000, budget_bytes = 65'536, sparse_stride = 256;
     std::vector<std::pair<size_t, size_t>> sessions;
 };
 
@@ -53,11 +60,15 @@ size_t number(const std::string& value) {
 }
 
 Options options(int argc, char** argv) {
-    if (argc < 2 || (std::string(argv[1]) != "cost" && std::string(argv[1]) != "planner"))
-        throw std::invalid_argument("pgm_index_study cost|planner [--source skew|dense|SOSD_PATH|osm:PATH] "
-                                    "[--n N] [--session POINTS,RANGES ...] [--repeats N] [--seed N] [--output-dir PATH]");
+    if (argc < 2 || (std::string(argv[1]) != "cost" && std::string(argv[1]) != "planner" &&
+                     std::string(argv[1]) != "trace"))
+        throw std::invalid_argument("pgm_index_study cost|planner|trace [--source skew|dense|SOSD_PATH|osm:PATH] "
+            "[--n N] [--session POINTS,RANGES] [--sparse-stride N] [--repeats N] [--seed N] [--output-dir PATH]; "
+            "trace: --source osm:PATH --ways TSV [--calibration-queries K] [--queries Q] "
+            "[--budget-bytes B] [--order way|shuffled]");
     Options o;
     o.mode = argv[1];
+    if (o.mode == "trace") o.n = 0;
     for (int i = 2; i < argc; i += 2) {
         std::string key = argv[i];
         if (i + 1 == argc) throw std::invalid_argument("missing value for " + key);
@@ -72,9 +83,19 @@ Options options(int argc, char** argv) {
         }
         else if (key == "--repeats") o.repeats = number(value);
         else if (key == "--seed") o.seed = number(value);
+        else if (key == "--sparse-stride" && o.mode == "cost") o.sparse_stride = number(value);
+        else if (key == "--ways" && o.mode == "trace") o.ways = value;
+        else if (key == "--calibration-queries" && o.mode == "trace") o.calibration_queries = number(value);
+        else if (key == "--queries" && o.mode == "trace") o.queries = number(value);
+        else if (key == "--budget-bytes" && o.mode == "trace") o.budget_bytes = number(value);
+        else if (key == "--order" && o.mode == "trace") o.trace_order = value;
         else throw std::invalid_argument("unknown option: " + key);
     }
     if (!o.repeats) throw std::invalid_argument("--repeats must be positive");
+    if (o.mode == "trace" && (o.source.compare(0, 4, "osm:") != 0 || o.ways.empty() ||
+                              !o.queries || !o.calibration_queries ||
+                              (o.trace_order != "way" && o.trace_order != "shuffled")))
+        throw std::invalid_argument("trace needs an OSM source, --ways, positive lookup counts and --order way|shuffled");
     if (o.sessions.empty()) o.sessions.emplace_back(20'000, 200);
     return o;
 }
@@ -104,10 +125,14 @@ std::string csv_field(const std::string& value) {
     return out + '"';
 }
 
-void create_subject(sqlite3* db, int epsilon, const std::string& estimator = "") {
-    std::string strategy = epsilon ? "pgm" : "binary";
-    exec_sql(db, "CREATE VIRTUAL TABLE subject USING pgm_vtab(" + strategy + "," +
-                 std::to_string(epsilon) + ",mem:study,0" + (estimator.empty() ? "" : "," + estimator) + ")");
+struct Candidate {
+    std::string strategy;
+    size_t parameter;
+};
+
+void create_subject(sqlite3* db, const Candidate& candidate, const std::string& estimator = "") {
+    exec_sql(db, "CREATE VIRTUAL TABLE subject USING pgm_vtab(" + candidate.strategy + "," +
+                 std::to_string(candidate.parameter) + ",mem:study,0" + (estimator.empty() ? "" : "," + estimator) + ")");
 }
 
 uint64_t execute_reads(Statement& point, Statement& range, const std::vector<Query>& queries) {
@@ -136,7 +161,8 @@ void cost_study(const Options& o, const Dataset& ds, std::ostream& out) {
     const std::string range_sql = "SELECT " + key + "," + value + " FROM subject WHERE " + key +
                                   " BETWEEN ?1 AND ?2 ORDER BY " + key;
     std::mt19937_64 order(o.seed);
-    std::array<int, 5> candidates{0, 16, 64, 256, 1024};
+    std::vector<Candidate> candidates{{"binary", 0}, {"pgm", 16}, {"pgm", 64}, {"pgm", 256}, {"pgm", 1024}};
+    if (o.sparse_stride) candidates.push_back({"sparse", o.sparse_stride});
     auto sessions = o.sessions;
     sessions.insert(sessions.begin(), {20'000, 256});
     for (size_t batch = 0; batch < sessions.size(); ++batch) {
@@ -155,10 +181,10 @@ void cost_study(const Options& o, const Dataset& ds, std::ostream& out) {
             }
             std::shuffle(candidates.begin(), candidates.end(), order);
             uint64_t expected_checksum = 0;
-            for (int epsilon : candidates) {
+            for (const auto& candidate : candidates) {
                 Db db;
                 auto start = Clock::now();
-                create_subject(db.get(), epsilon);
+                create_subject(db.get(), candidate);
                 Statement point(db.get(), point_sql), range(db.get(), range_sql);
                 auto ready = Clock::now();
                 uint64_t setup_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(ready - start).count();
@@ -173,7 +199,7 @@ void cost_study(const Options& o, const Dataset& ds, std::ostream& out) {
                     checksum = execute_reads(point, range, mixed);
                 }
                 uint64_t total_ns = ns_since(start);
-                if (epsilon == candidates.front()) expected_checksum = checksum;
+                if (&candidate == &candidates.front()) expected_checksum = checksum;
                 if (checksum != expected_checksum) throw std::runtime_error("session result checksum mismatch");
                 VtabStats stats;
                 if (!get_vtab_stats("subject", &stats)) throw std::runtime_error("missing strategy statistics");
@@ -195,6 +221,115 @@ std::string explain(sqlite3* db, const std::string& sql) {
         plan += stmt.text(3);
     }
     return plan;
+}
+
+struct TraceTiming {
+    std::string name;
+    size_t bytes = 0;
+    uint64_t setup_ns = 0, read_ns = 0;
+    uint64_t total() const { return setup_ns + read_ns; }
+};
+
+TraceTiming time_trace(const Candidate& candidate, const WaySample& sample, size_t budget) {
+    const auto start = Clock::now();
+    Db db;
+    create_subject(db.get(), candidate);
+    VtabStats stats;
+    if (!get_vtab_stats("subject", &stats)) throw std::runtime_error("missing trace index statistics");
+    Statement point(db.get(), "SELECT lat,lon FROM subject WHERE node_id=?1");
+    const auto ready = Clock::now();
+    TraceTiming timing{stats.strategy_name, stats.index_bytes,
+                       static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(ready - start).count())};
+    if (timing.bytes <= budget) {
+        for (const auto& ref : sample.references) {
+            point.reset();
+            point.bind(1, ref.key);
+            if (!point.row() || point.real(0) != ref.latitude || point.real(1) != ref.longitude || point.row())
+                throw std::runtime_error("incorrect coordinate lookup for node " + std::to_string(ref.key));
+        }
+        timing.read_ns = ns_since(ready);
+    }
+    return timing;
+}
+
+struct TraceProfile {
+    Candidate candidate;
+    TraceTiming training;
+    double prediction = 0;
+};
+
+void trace_study(const Options& o, const Dataset& ds, std::ostream& out) {
+    const auto split = load_way_split(o.ways, ds, o.calibration_queries, o.queries, o.seed,
+                                      o.trace_order == "shuffled");
+    std::vector<Candidate> candidates{{"binary", 0}};
+    const size_t entries = o.budget_bytes / sizeof(int64_t);
+    if (entries) {
+        const size_t stride = ds.size() / entries + (ds.size() % entries != 0);
+        candidates.push_back({"sparse", stride});
+        candidates.push_back({"pgm", 64});
+    }
+    out << "dataset,n,seed,order,budget_bytes,repeat,calibration_queries,heldout_queries,"
+           "calibration_ways,heldout_ways,calibration_first_way,calibration_last_way,heldout_first_way,heldout_last_way,"
+           "setup_name,index_bytes,eligible,selected,calibration_wall_ns,train_setup_ns,train_read_ns,predicted_ns,"
+           "heldout_setup_ns,heldout_read_ns,heldout_total_ns,policy_total_ns\n";
+    out << std::setprecision(17);
+    std::mt19937_64 order(o.seed);
+    for (size_t rep = 0; rep < o.repeats; ++rep) {
+        std::vector<TraceProfile> profiles;
+        const auto start = Clock::now();
+        std::shuffle(candidates.begin(), candidates.end(), order);
+        for (const auto& candidate : candidates) {
+            TraceProfile profile{candidate, {"binary"}};
+            if (candidates.size() > 1) {
+                profile.training = time_trace(candidate, split.calibration, o.budget_bytes);
+                profile.prediction = profile.training.bytes <= o.budget_bytes
+                    ? profile.training.setup_ns + static_cast<double>(profile.training.read_ns) *
+                                                  o.queries / o.calibration_queries
+                    : std::numeric_limits<double>::infinity();
+            }
+            profiles.push_back(std::move(profile));
+        }
+        const auto best = std::min_element(profiles.begin(), profiles.end(), [](const auto& a, const auto& b) {
+            return std::tie(a.prediction, a.training.bytes, a.training.name) <
+                   std::tie(b.prediction, b.training.bytes, b.training.name);
+        });
+        const std::string chosen = best->training.name;
+        const uint64_t fit_ns = candidates.size() > 1 ? ns_since(start) : 0;
+
+        // Freeze the choice before opening any held-out connection. A selected
+        // binary session and the fixed-binary control share the same observation.
+        std::shuffle(profiles.begin(), profiles.end(), order);
+        uint64_t policy_ns = 0, binary_ns = 0;
+        for (const auto& profile : profiles) {
+            const auto& train = profile.training;
+            const bool eligible = train.bytes <= o.budget_bytes;
+            const bool selected = train.name == chosen;
+            out << csv_field(ds.name) << ',' << ds.size() << ',' << o.seed << ',' << o.trace_order << ','
+                << o.budget_bytes << ',' << rep << ',' << o.calibration_queries << ',' << o.queries << ','
+                << split.calibration.way_ids.size() << ',' << split.evaluation.way_ids.size() << ','
+                << split.calibration.way_ids.front() << ',' << split.calibration.way_ids.back() << ','
+                << split.evaluation.way_ids.front() << ',' << split.evaluation.way_ids.back() << ','
+                << train.name << ',' << train.bytes << ',' << eligible << ',' << selected << ',' << fit_ns << ','
+                << train.setup_ns << ',' << train.read_ns << ',';
+            if (eligible && candidates.size() > 1) out << profile.prediction;
+            out << ',';
+            if (eligible) {
+                const auto heldout = time_trace(profile.candidate, split.evaluation, o.budget_bytes);
+                if (heldout.bytes != train.bytes) throw std::runtime_error("index footprint changed on same snapshot");
+                out << heldout.setup_ns << ',' << heldout.read_ns << ',' << heldout.total() << ',';
+                if (selected) {
+                    policy_ns = fit_ns + heldout.total();
+                    out << policy_ns;
+                }
+                if (profile.candidate.strategy == "binary") binary_ns = heldout.total();
+            } else {
+                out << ",,,";
+            }
+            out << '\n';
+        }
+        std::cout << "repeat=" << rep << " selected=" << chosen << " calibration_ms=" << fit_ns / 1e6
+                  << " policy_ms=" << policy_ns / 1e6 << " fixed_binary_ms=" << binary_ns / 1e6 << '\n';
+    }
 }
 
 size_t estimated_rows(const std::string& range_plan) {
@@ -250,7 +385,7 @@ void planner_study(const Options& o, const Dataset& ds, std::ostream& out) {
         std::shuffle(cases.begin(), cases.end(), order);
         for (const auto& mode : modes) {
             Db db;
-            create_subject(db.get(), 64, mode);
+            create_subject(db.get(), {"pgm", 64}, mode);
             exec_sql(db.get(), "CREATE TABLE probes(k INTEGER PRIMARY KEY)");
             exec_sql(db.get(), "BEGIN");
             Statement insert(db.get(), "INSERT INTO probes VALUES(?)");
@@ -294,7 +429,7 @@ int main(int argc, char** argv) {
         if (!ds->size()) throw std::invalid_argument("study requires a nonempty dataset");
         DatasetRegistry::register_dataset("study", ds);
         fs::create_directories(o.output);
-        fs::path file = o.output / (o.mode == "cost" ? "cost_sessions.csv" : "planner.csv");
+        fs::path file = o.output / (o.mode == "cost" ? "cost_sessions.csv" : o.mode + ".csv");
         uint64_t nonce;
         sqlite3_randomness(sizeof(nonce), &nonce);
         fs::path temporary = file;
@@ -304,6 +439,7 @@ int main(int argc, char** argv) {
             out.exceptions(std::ios::failbit | std::ios::badbit);
             out.open(temporary);
             if (o.mode == "cost") cost_study(o, *ds, out);
+            else if (o.mode == "trace") trace_study(o, *ds, out);
             else planner_study(o, *ds, out);
             out.close();
             fs::rename(temporary, file);

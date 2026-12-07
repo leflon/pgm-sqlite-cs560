@@ -211,3 +211,5 @@ The current Amdahl `x` is a baseline-subtraction proxy: `x = (native indexed que
 ## Reproduction
 
 See `README.md` for clean-checkout setup, dependency and data downloads, experiment commands, and raw per-query CSV details.
+
+A separate Windows study measures the cost of choosing among binary search, a sparse index, and PGM on one set of OSM ways and deploying the choice on different ways. It reports calibration, fresh index construction and coordinate lookups for 84 paired trials. [Held-out highway results and reproduction](README.md#choosing-an-index-on-held-out-openstreetmap-ways)

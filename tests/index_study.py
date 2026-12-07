@@ -1,6 +1,8 @@
 """Integration checks against the repository's SQLite shell, extension and study binary."""
 import csv
+import math
 import re
+import runpy
 import struct
 import subprocess
 import sys
@@ -12,8 +14,81 @@ def run(*args, **kwargs):
     return subprocess.run(args, check=True, capture_output=True, text=True, **kwargs).stdout
 
 
+def check_way_tags():
+    parse = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/prepare_osm.py"))["parse_primitive_block"]
+
+    def field(number, payload):
+        # This small PBF fixture uses one-byte field lengths and varints.
+        return bytes([number * 8 + 2, len(payload)]) + payload
+
+    strings = b"".join(field(1, name) for name in (b"", b"building", b"highway", b"residential"))
+    refs = field(8, bytes([20, 10])) + field(8, bytes([3]))  # delta-coded 10, 15, 13
+    tagged = bytes([8, 1]) + field(2, bytes([2])) + field(3, bytes([3])) + refs
+    other = bytes([8, 2]) + field(2, bytes([1])) + field(3, bytes([2])) + refs
+    _, ways = parse(field(1, strings) + field(2, field(3, tagged) + field(3, other)))
+    assert ways == [(1, [10, 15, 13], True), (2, [10, 15, 13], False)]
+
+
+def check_way_trace(study, selector, root):
+    nodes = root / "nodes.bin"
+    nodes.write_bytes(struct.pack("<Q", 40) + b"".join(struct.pack("<qdd", k, k / 2, -k / 8)
+                                                       for k in range(40)))
+    ways = root / "ways.tsv"
+    # Distinct ways can legitimately share a node. Both sample lengths end mid-way.
+    ways.write_text("way_id\tnode_ids\n" + "".join(
+        f"{100 + i}\t0 {i + 1} {i + 2} {i + 3}\n" for i in range(12)))
+    command = [study, "trace", "--source", "osm:" + str(nodes), "--ways", str(ways),
+               "--calibration-queries", "5", "--queries", "13", "--repeats", "2",
+               "--output-dir", str(root)]
+    output = root / "trace.csv"
+    for order in ("way", "shuffled"):
+        run(*command, "--order", order, "--budget-bytes", "512")
+        with output.open() as f:
+            rows = list(csv.DictReader(f))
+        assert len(rows) == 6
+        for rep in ("0", "1"):
+            trial = [r for r in rows if r["repeat"] == rep]
+            selected, = [r for r in trial if r["selected"] == "1"]
+            assert selected["setup_name"] == min(trial, key=lambda r: (
+                int(r["train_setup_ns"]) + int(r["train_read_ns"]) * 13 / 5,
+                int(r["index_bytes"]), r["setup_name"]))["setup_name"]
+            assert int(selected["policy_total_ns"]) == int(selected["calibration_wall_ns"]) + int(selected["heldout_total_ns"])
+            assert int(selected["calibration_wall_ns"]) >= sum(int(r["train_setup_ns"]) + int(r["train_read_ns"]) for r in trial)
+            for r in trial:
+                assert int(r["heldout_total_ns"]) == int(r["heldout_setup_ns"]) + int(r["heldout_read_ns"])
+                assert math.isclose(float(r["predicted_ns"]), int(r["train_setup_ns"]) + int(r["train_read_ns"]) * 13 / 5)
+                assert (r["calibration_ways"], r["heldout_ways"]) == ("2", "4")
+                def way_ids(prefix):
+                    start = int(r[prefix + "_first_way"]) - 100
+                    return [(start + k) % 12 + 100 for k in range(int(r[prefix + "_ways"]))]
+                train, test = way_ids("calibration"), way_ids("heldout")
+                assert not set(train).intersection(test)
+                assert (train[-1], test[-1]) == (int(r["calibration_last_way"]), int(r["heldout_last_way"]))
+        pooled = run(sys.executable, str(selector), str(output), "--budget-bytes", "512")
+        assert "one_shot_trials=2" in pooled and "fixed_binary_median_ms=" in pooled
+    run(*command, "--budget-bytes", "8")
+    with output.open() as f:
+        limited = list(csv.DictReader(f))
+    assert all(r["eligible"] == "0" and not r["heldout_total_ns"] and r["train_read_ns"] == "0"
+               for r in limited if r["setup_name"] == "pgm_eps64")
+    run(*command, "--budget-bytes", "0")
+    with output.open() as f:
+        forced = list(csv.DictReader(f))
+    assert len(forced) == 2 and all(r["setup_name"] == "binary" and r["calibration_wall_ns"] == "0"
+                                    and r["policy_total_ns"] == r["heldout_total_ns"] for r in forced)
+    assert "calibration_skipped=" in run(sys.executable, str(selector), str(output), "--budget-bytes", "0")
+    previous = output.read_bytes()
+    bad = subprocess.run([*command, "--queries", "100"], capture_output=True, text=True)
+    assert bad.returncode and "too few disjoint ways" in bad.stderr and output.read_bytes() == previous
+    with ways.open("a") as f:
+        f.write("100\t1 2\n")
+    bad = subprocess.run(command, capture_output=True, text=True)
+    assert bad.returncode and "duplicate highway way ID" in bad.stderr
+
+
 def main():
     study, shell, extension = sys.argv[1:]
+    check_way_tags()
     selector = Path(__file__).resolve().parents[1] / "scripts/index_cost.py"
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -53,6 +128,19 @@ def main():
                      "EXPLAIN QUERY PLAN SELECT * FROM d WHERE key >= 42 AND key < 48;")
         assert "VIRTUAL TABLE" in legacy and "rows=" not in legacy, legacy
 
+        # Runs of three equal keys cross stride-two fences; the final block is partial at stride seven.
+        for stride in (1, 2, 7, 256):
+            create = f"CREATE VIRTUAL TABLE s USING pgm_vtab(sparse,{stride},'{source.as_posix()}');"
+            sql = ("SELECT count(*) FROM s WHERE key=10; SELECT count(*) FROM s WHERE key>47;"
+                   "SELECT count(*) FROM s WHERE key>=10 AND key<12; SELECT count(*) FROM s WHERE key=84;"
+                   "SELECT pgm_vtab_index_bytes('s');")
+            result = run(shell, "-batch", "-bail", "-cmd", load, ":memory:", create + sql).splitlines()
+            assert result == ["3", "6", "6", "0", str(8 * math.ceil(len(keys) / stride))]
+        invalid = subprocess.run([shell, "-batch", "-bail", "-cmd", load, ":memory:",
+                                  "CREATE VIRTUAL TABLE s USING pgm_vtab(sparse,-2,'dense:10');"],
+                                 capture_output=True, text=True)
+        assert invalid.returncode and "stride" in invalid.stderr
+
         run(study, "planner", "--source", str(source), "--repeats", "1", "--output-dir", temp)
         with (root / "planner.csv").open() as file:
             rows = list(csv.DictReader(file))
@@ -63,6 +151,8 @@ def main():
             "--repeats", "2", "--output-dir", temp)
         chosen = run(sys.executable, str(selector), str(root / "cost_sessions.csv"), "--budget-bytes", "0")
         assert "selected=binary" in chosen and "heldout_fastest=binary" in chosen
+        assert "sparse_stride256" in run(sys.executable, str(selector), str(root / "cost_sessions.csv"),
+                                         "--budget-bytes", "64")
 
         summary = root / "summary.csv"
         summary.write_text("dataset,n,setup_name,index_bytes,build_time_ns,point_mean_ns,range_mean_ns\n"
@@ -86,7 +176,8 @@ def main():
                           "d,10,heldout,pgm_eps64,100,50,100,0,,,2000\n")
         result = run(sys.executable, str(selector), str(trials), "--budget-bytes", "100")
         assert "selected=pgm_eps64" in result and "heldout_fastest=binary" in result, result
-    print("Index selector, held-out sessions, planner bounds and joins passed.")
+        check_way_trace(study, selector, root)
+    print("Sparse bounds, index selection, disjoint highway trials, planner bounds and joins passed.")
 
 
 if __name__ == "__main__":

@@ -21,6 +21,10 @@ setup; all timed workloads issue only `SELECT`s.
 | 3 | Virtual table + static `pgm::PGMIndex<int64_t, ε, 4, float>` | PGM subject; ε = 16, 64, 256, 1024 |
 | 4 | Ordinary SQLite table + secondary B-tree index | Native SQLite end-to-end reference |
 
+The index selection study also exposes `pgm_vtab(sparse, stride, source)`.
+It stores the largest key in each fixed-size block and uses two binary searches
+to locate the first matching row, including duplicates that span blocks.
+
 The same `xFilter`/`xNext`/`xEof`/`xColumn` implementation operates through the
 strategy interface for setups 0–3. `xBestIndex` accepts equality and inclusive
 and exclusive key bounds. The module's `xUpdate` slot is null; the benchmark
@@ -272,7 +276,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel --target pgm_index_study pgm_vtab_ext sqlite3_shell
 ctest --test-dir build --output-on-failure
 
-./build/pgm_index_study cost --source data/fb_200M_uint64 --n 1000000 \
+./build/pgm_index_study cost --source data/fb_200M_uint64 --n 1000000 --sparse-stride 0 \
   --session 10000,0 --session 100000,0 --session 250000,0 --session 400000,0 \
   --session 600000,0 --session 1000000,0 \
   --session 9900,100 --repeats 7 --seed 560 --output-dir results/study/fb
@@ -286,7 +290,10 @@ python3 scripts/index_cost.py results/study/fb/cost_sessions.csv \
 
 ### Choosing a search strategy
 
-`index_cost.py` selects among binary search and the measured PGM epsilon values.
+`index_cost.py` selects among binary search, the measured PGM epsilon values,
+and measured sparse indexes. The `cost` study defaults to one sparse high key
+per 256 rows. Use `--sparse-stride N` to change the stride, or
+`--sparse-stride 0` to reproduce the original five-candidate experiment.
 It filters on additional index bytes, then minimizes setup time plus the
 number of point and range queries multiplied by their respective mean costs.
 Ties favor the smaller index. The break-even column gives the integer query
@@ -334,7 +341,7 @@ Ryzen 9 9900X. Both datasets contained one million evenly rank-sampled keys
 from their verified 200M-key SOSD files. The Wikipedia source here is
 `wiki_ts_200M_uint64`; the earlier M1 report used `wiki_ts_5M_uint64`.
 
-For each dataset the cost experiment used the seven workloads in the command
+For each dataset the original five-candidate cost experiment used the seven workloads in the command
 above, seven repeats, and two independent base seeds (560 and 2026). A match
 means the selector picked the eligible candidate with the lowest held-out
 median session time. The same recordings support each memory budget.
@@ -374,3 +381,67 @@ Histogram and PGM changed the outer join loop from the probe table to the
 virtual table for all six narrow ranges. Fixed estimation had the lowest
 median total time at all six dataset/width pairs. These joins demonstrate
 an improvement in row estimates and the cost of acting on them for this fixture.
+
+### Choosing an index on held-out OpenStreetMap ways
+
+The `trace` study asks whether paying to select an index saves time over
+always using binary search on a fresh SQLite connection. Run the OSM
+preprocessor on a local Geofabrik extract to produce both inputs. The
+December 6, 2026 Washington, DC input has SHA-256
+`ab5c2b0770e983289bd1f144a1d01d8fb2b6f82f846467f9fef396227b1d8e44`.
+[Dated Geofabrik extract](https://download.geofabrik.de/north-america/us/district-of-columbia/district-of-columbia-261206.osm.pbf)
+
+```sh
+python3 scripts/prepare_osm.py data/district-of-columbia-261206.osm.pbf
+./build/pgm_index_study trace --source osm:data/osm_dc_nodes.bin \
+  --ways data/osm_dc_highways.tsv --calibration-queries 20000 --queries 100000 \
+  --budget-bytes 65536 --order way --seed 560 --repeats 7 \
+  --output-dir results/way-selector/way-100000-560
+python3 scripts/index_cost.py results/way-selector/way-100000-560/trace.csv --budget-bytes 65536
+```
+
+The snapshot contains 1,970,928 nodes and 95,553 complete ways tagged
+`highway`, including paths. The TSV preserves each way ID and its node order.
+A seed selects a starting way in file order. Calibration consumes its quota
+and discards the rest of the last calibration way. Evaluation starts at the
+next way. The reader visits each way at most once, rejects duplicate way IDs,
+and fails if it cannot supply both quotas. Ways in different sets can share
+intersections. The `shuffled` control permutes the identical node references
+separately inside each set.
+
+For each repeat the selector times a fresh binary table, a sparse index sized
+to fit the given budget, and PGM ε=64 on calibration roads only. It chooses
+the lowest predicted setup plus lookup time for the specified evaluation
+count. The byte cap applies to the deployed auxiliary index. Calibration
+also pays for constructing a PGM candidate to learn its size. Candidates over
+budget skip reads. With fewer than eight bytes available, binary is selected
+directly. Both calibration and evaluation fetch `lat,lon` through SQLite and
+check every coordinate against the source arrays.
+
+The choice is frozen before evaluating the eligible candidates in random order
+on fresh connections. `policy_total_ns` charges the entire calibration, including
+discarded indexes, plus the selected connection setup, index build and reads.
+The fixed-binary control pays only its own setup and reads. Common file loading,
+trace preparation and reference-coordinate generation occur before timing.
+`trace.csv` records the road split, per-candidate calibration, applied choice
+and held-out timings. The Python command also reports a recommendation pooled
+across calibration repeats and the measured one-shot outcomes.
+
+The Windows host above used 64 KiB of auxiliary space as its cap. The sparse
+index used 65,432 bytes (stride 241) and PGM used 59,448 bytes. Each table row
+shows median milliseconds from three split seeds (560, 2026 and 314159) and
+seven timing repeats per split. All cases used 20,000 calibration lookups.
+
+| Held-out order | Lookups | Calibration | Selected policy including calibration | Fixed binary | Fixed sparse | Fastest eligible choice selected |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Way order | 100,000 | 37.63 | 56.77 | 19.30 | 19.29 | 13/21 |
+| Way order | 400,000 | 37.98 | 119.65 | 82.12 | 81.09 | 12/21 |
+| Shuffled | 100,000 | 38.84 | 60.65 | 22.51 | 21.28 | 13/21 |
+| Shuffled | 400,000 | 38.95 | 131.00 | 97.43 | 92.28 | 19/21 |
+
+The selector picked sparse 60 times and binary 24 times. It predicted the fastest
+held-out choice in 57 of 84 trials and lost to fixed binary on all 84 after charging
+calibration. A fixed sparse index was fastest in 71 trials and beat binary in all
+21 shuffled 400,000-lookup trials. On that workload its median paired saving
+was 5.42 ms. The PGM candidate alone took about 26 ms to set up during calibration.
+These measurements cover one in-memory snapshot and one fresh deployment per fit.

@@ -9,13 +9,15 @@ and writes:
   2. data/osm_dc_routes.bin:
      Header: uint64_t num_routes, uint64_t nodes_per_route
      Body:   real clustered/route-ordered node_ids extracted from OSM ways.
+  3. data/osm_dc_highways.tsv:
+     One highway-tagged way ID per line followed by its ordered node IDs.
 """
 
 import os
 import struct
 import sys
+import tempfile
 import zlib
-import numpy as np
 
 
 def read_varint(buf, pos):
@@ -59,10 +61,9 @@ def iter_pbf_fields(buf, start=0, end=None):
             raise ValueError(f"Unsupported wire type {wire_type}")
 
 
-def unpack_packed_sint64(buf, start, end):
+def unpack_packed_sint64(buf, start, end, acc=0):
     out = []
     pos = start
-    acc = 0
     while pos < end:
         v, pos = read_varint(buf, pos)
         acc += decode_zigzag(v)
@@ -71,6 +72,8 @@ def unpack_packed_sint64(buf, start, end):
 
 
 def parse_dense_nodes(buf, start, end, granularity, lat_offset, lon_offset):
+    import numpy as np
+
     ids = []
     lats = []
     lons = []
@@ -89,11 +92,24 @@ def parse_dense_nodes(buf, start, end, granularity, lat_offset, lon_offset):
     return ids_arr, lats_arr, lons_arr
 
 
-def parse_way_refs(buf, start, end):
+def parse_way(buf, start, end, highway_key):
+    way_id, refs, highway = None, [], False
     for fnum, wtype, val in iter_pbf_fields(buf, start, end):
-        if wtype == 2 and fnum == 8:  # refs (delta-coded node IDs)
-            return unpack_packed_sint64(buf, val[0], val[1])
-    return None
+        if fnum == 1 and wtype == 0:
+            way_id = val
+        elif fnum == 2 and wtype == 2 and highway_key is not None:
+            pos, stop = val
+            while pos < stop:
+                key, pos = read_varint(buf, pos)
+                if key == highway_key:
+                    highway = True
+        elif fnum == 2 and wtype == 0 and val == highway_key:
+            highway = True
+        elif fnum == 8 and wtype == 2:
+            refs.extend(unpack_packed_sint64(buf, *val, refs[-1] if refs else 0))
+        elif fnum == 8 and wtype == 0:
+            refs.append((refs[-1] if refs else 0) + decode_zigzag(val))
+    return way_id, refs, highway
 
 
 def parse_primitive_block(blob_data):
@@ -101,8 +117,14 @@ def parse_primitive_block(blob_data):
     lat_offset = 0
     lon_offset = 0
     groups = []
+    highway_key = None
     for fnum, wtype, val in iter_pbf_fields(blob_data):
-        if fnum == 2 and wtype == 2:
+        if fnum == 1 and wtype == 2:
+            strings = (bounds for field, wire, bounds in iter_pbf_fields(blob_data, *val)
+                       if field == 1 and wire == 2)
+            highway_key = next((i for i, (lo, hi) in enumerate(strings)
+                                if blob_data[lo:hi] == b"highway"), None)
+        elif fnum == 2 and wtype == 2:
             groups.append(val)
         elif fnum == 17 and wtype == 0:
             granularity = val
@@ -122,13 +144,15 @@ def parse_primitive_block(blob_data):
                 if parsed is not None:
                     node_batches.append(parsed)
             elif fnum == 3 and wtype == 2:  # Way
-                refs = parse_way_refs(blob_data, val[0], val[1])
-                if refs and len(refs) >= 2:
-                    way_batches.append(refs)
+                way = parse_way(blob_data, *val, highway_key)
+                if len(way[1]) >= 2:
+                    way_batches.append(way)
     return node_batches, way_batches
 
 
 def main():
+    import numpy as np
+
     pbf_path = sys.argv[1] if len(sys.argv) > 1 else "data/district-of-columbia-latest.osm.pbf"
     out_nodes_path = "data/osm_dc_nodes.bin"
     out_routes_path = "data/osm_dc_routes.bin"
@@ -207,10 +231,32 @@ def main():
     # Build simulated routes from real OSM ways:
     # Chain contiguous ways into 20 routes of 5,000 node lookups each (100,000 total route node lookups),
     # verifying every node_id exists in the nodes table.
-    id_set_check_idx = np.searchsorted(ids, np.concatenate(all_ways))
-    all_way_nodes = np.concatenate(all_ways)
+    all_way_nodes = np.concatenate([refs for _, refs, _ in all_ways])
+    id_set_check_idx = np.searchsorted(ids, all_way_nodes)
     valid_mask = (id_set_check_idx < len(ids)) & (ids[np.minimum(id_set_check_idx, len(ids) - 1)] == all_way_nodes)
     valid_way_nodes = all_way_nodes[valid_mask]
+
+    # Keep actual way boundaries for disjoint calibration and evaluation.
+    # A clipped way with missing coordinates would change its lookup sequence.
+    ways_path = "data/osm_dc_highways.tsv"
+    ways_file = tempfile.NamedTemporaryFile(mode="w", encoding="ascii", newline="\n", dir="data", delete=False)
+    try:
+        with ways_file:
+            ways_file.write("way_id\tnode_ids\n")
+            pos = 0
+            highway_count = 0
+            for way_id, refs, highway in all_ways:
+                if highway and valid_mask[pos:pos + len(refs)].all():
+                    if way_id is None:
+                        raise ValueError("highway way without an OSM ID")
+                    ways_file.write(f"{way_id}\t" + " ".join(map(str, refs)) + "\n")
+                    highway_count += 1
+                pos += len(refs)
+        os.replace(ways_file.name, ways_path)
+    finally:
+        if os.path.exists(ways_file.name):
+            os.unlink(ways_file.name)
+    print(f"Wrote {highway_count:,} complete highway-tagged ways to {ways_path}")
 
     num_routes = 20
     nodes_per_route = 5000

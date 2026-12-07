@@ -143,6 +143,41 @@ private:
     size_t n_;
 };
 
+// One high key per fixed-size block; the first matching block also contains
+// the first matching row when a run of duplicate keys spans block boundaries.
+class SparseIndexStrategy final : public SearchStrategy {
+public:
+    SparseIndexStrategy(const int64_t* keys, size_t count, size_t stride)
+        : keys_(keys), count_(count), stride_(stride) {
+        if (!stride_) throw std::invalid_argument("sparse block stride must be positive");
+        const auto start = std::chrono::steady_clock::now();
+        const size_t blocks = count_ / stride_ + (count_ % stride_ != 0);
+        high_keys_.reserve(blocks);
+        for (size_t block = 0; block < blocks; ++block) {
+            const size_t first = block * stride_;
+            const size_t end = first + std::min(stride_, count_ - first);
+            high_keys_.push_back(keys_[end - 1]);
+        }
+        build_time_ns_ = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - start).count();
+    }
+
+    size_t find_first_ge(int64_t key) const override {
+        const auto block = std::lower_bound(high_keys_.begin(), high_keys_.end(), key);
+        if (block == high_keys_.end()) return count_;
+        const size_t first = static_cast<size_t>(block - high_keys_.begin()) * stride_;
+        const size_t end = first + std::min(stride_, count_ - first);
+        return static_cast<size_t>(std::lower_bound(keys_ + first, keys_ + end, key) - keys_);
+    }
+    size_t index_size_bytes() const override { return high_keys_.capacity() * sizeof(int64_t); }
+    std::string name() const override { return "sparse_stride" + std::to_string(stride_); }
+
+private:
+    const int64_t* keys_;
+    size_t count_, stride_;
+    std::vector<int64_t> high_keys_;
+};
+
 /**
  * Setup 2: In-Memory STX B+-Tree Strategy bulk-loaded over the sorted data.
  * It is a B-tree-family comparison behind the shared virtual-table plumbing; its node
