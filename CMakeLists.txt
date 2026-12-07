@@ -23,6 +23,10 @@ target_compile_definitions(sqlite3_amalgamation PUBLIC
     SQLITE_OMIT_DEPRECATED=1
     SQLITE_THREADSAFE=1
 )
+if(UNIX AND NOT APPLE)
+    # SQLite's optional math functions call libm from the C shell target.
+    target_link_libraries(sqlite3_amalgamation PUBLIC m)
+endif()
 target_compile_options(sqlite3_amalgamation PRIVATE -O3)
 
 # Common include paths for PGM-index (static header-only) and STX B-tree

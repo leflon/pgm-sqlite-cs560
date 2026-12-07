@@ -34,8 +34,14 @@ SQLITE_DIR="$ROOT/third_party/sqlite"
 if [[ ! -f "$SQLITE_DIR/sqlite3.c" || ! -f "$SQLITE_DIR/sqlite3.h" ]]; then
     tmp="$(mktemp -d)"
     trap 'rm -rf "$tmp"' EXIT
-    curl -fL "https://www.sqlite.org/2024/sqlite-amalgamation-${SQLITE_VERSION}.zip" \
-        -o "$tmp/sqlite.zip"
+    sqlite_url="https://www.sqlite.org/2024/sqlite-amalgamation-${SQLITE_VERSION}.zip"
+    if ! curl -fL --connect-timeout 10 --max-time 45 "$sqlite_url" \
+        -o "$tmp/sqlite.zip"; then
+        echo "Primary SQLite download failed; retrying the official sqlite.org host." >&2
+        curl -fL --connect-timeout 10 --max-time 90 \
+            "https://sqlite.org/2024/sqlite-amalgamation-${SQLITE_VERSION}.zip" \
+            -o "$tmp/sqlite.zip"
+    fi
     unzip -q "$tmp/sqlite.zip" -d "$tmp"
     cp "$tmp/sqlite-amalgamation-${SQLITE_VERSION}/sqlite3.c" "$SQLITE_DIR/"
     cp "$tmp/sqlite-amalgamation-${SQLITE_VERSION}/sqlite3.h" "$SQLITE_DIR/"

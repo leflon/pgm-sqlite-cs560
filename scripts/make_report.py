@@ -214,6 +214,11 @@ def main():
     amdahl = read_all(root, "amdahl.csv")
     perf = read_all(root, "perf_metrics.csv")
     run_notes = []
+    root_note = root / "run_notes.md"
+    if root_note.is_file():
+        note = root_note.read_text().strip()
+        if note:
+            run_notes.append((root.name, note))
     for path in sorted(root.glob("*/run_notes.md")):
         note = path.read_text().strip()
         if note:
