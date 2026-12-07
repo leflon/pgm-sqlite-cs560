@@ -4,6 +4,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+if [[ $# -gt 0 ]]; then
+    exec python3 scripts/run_study.py "$@"
+fi
+
 POINT_QUERIES="${POINT_QUERIES:-1000000}"
 RANGE_QUERIES="${RANGE_QUERIES:-10000}"
 VALIDATION_QUERIES="${VALIDATION_QUERIES:-10000}"

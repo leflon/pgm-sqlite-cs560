@@ -1,9 +1,11 @@
-# PGM-index as a SQLite virtual table
+# PGM-index in SQLite and DuckDB
 
 This is a read-only, in-memory benchmark for the question:
 
 > Does PGM-index's index-space advantage survive integration behind SQLite's
 > virtual-table interface, and what read-latency change comes with it?
+
+The DuckDB study runs the same sorted data and lookup traces through an embedded table function. [Select an engine](#select-sqlite-or-duckdb)
 
 The project is deliberately static. The virtual table has no `xUpdate`
 callback. It does not implement inserts, updates, deletes, WAL, persistence,
@@ -36,6 +38,37 @@ It matches the native index's B-tree family and bulk-loads the same key-to-row
 mapping, but its node layout and search implementation differ. Consequently,
 Setup 2 vs Setup 4 is a practical B-tree-family comparison, not a mathematically
 pure "interface-only" delta. Do not describe it as an exact isolation.
+
+## Select SQLite or DuckDB
+
+After installing the source dependencies with `./scripts/setup_deps.sh`, select an engine at run time.
+These commands run the same mixed session against the same generated keys:
+
+```sh
+python3 scripts/run_study.py --engine sqlite cost --source skew --n 100000 --calibration-session 200,16 --session 1000,20 --repeats 3
+python3 scripts/run_study.py --engine duckdb cost --source skew --n 100000 --calibration-session 200,16 --session 1000,20 --repeats 3
+```
+
+The launcher builds the selected executable on first use in `build/study-<engine>/`. Use `--build-dir` for an existing CMake build. Rebuild it with `cmake --build` after editing C++ sources. Results go to `results/compare/<engine>/`. Set `--results-root PATH` to retain a new pair of runs, or `--output-dir PATH` to set an exact output directory. The shell entry point also accepts `--engine`. With no arguments, `./scripts/run_experiments.sh` runs the original SQLite experiment suite.
+
+| Mode | SQLite | DuckDB |
+| --- | --- | --- |
+| `cost` | Binary, sparse and PGM session costs | Same strategies and two native table controls |
+| `trace` | Held-out OSM way lookups | Same way split, coordinate checks and selection costs |
+| `planner` | Range-cardinality and join study | SQLite-specific experiment |
+
+DuckDB v1.4.3 runs in process with one worker. A C++ table function accepts equality and conjunctive range predicates on a BIGINT key, seeks to the lower bound with the selected strategy, and returns matching rows in chunks. Each session builds its index once. The runner checks that every benchmark lookup used a bounded seek. Both engines use the same workload generator, shuffle, checksum and CSV schema. Use the same compiler and standard library for paired runs so seeded random distributions match.
+
+In DuckDB's `cost_sessions.csv`, `native_zonemap` uses a sorted native table with automatic zonemaps. `native_art` adds an ART index to the same layout. Native table loading happens before timing. ART construction and statement preparation count toward the session total. DuckDB chooses the scan plan for each query. Native rows leave `index_bytes` empty because the engine manages their buffers. `scripts/index_cost.py` applies byte budgets to binary, sparse and PGM, whose auxiliary sizes are measured directly.
+
+For an explicit CMake build, `PGM_BUILD_SQLITE` defaults to `ON` and `PGM_BUILD_DUCKDB` to `OFF`:
+
+```sh
+cmake -S . -B build/engines -DCMAKE_BUILD_TYPE=Release -DPGM_BUILD_DUCKDB=ON
+cmake --build build/engines --config Release --target pgm_index_study pgm_duckdb_bench
+```
+
+Set `-DPGM_BUILD_SQLITE=OFF` for a DuckDB-only build. Enabling DuckDB downloads the version-pinned SDK and verifies its SHA-256 digest. For offline builds pass `-DPGM_DUCKDB_ROOT=/path/to/extracted/sdk`. The prebuilt SDK uses the platform C++ ABI. On Windows x64 use a Release ClangCL toolchain with the MSVC standard library and compiler-rt 128-bit builtins for PGM.
 
 ## Clean checkout: build and run
 
