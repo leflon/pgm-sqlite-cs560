@@ -10,7 +10,7 @@ has no `xUpdate` callback; it does not implement inserts, updates, deletes,
 WAL, persistence, crash recovery, or transaction/write support. Data and
 indexes are rebuilt from source files when a process starts.
 
-See [RESULTS.md](RESULTS.md) for the measurements and their interpretation.
+See [result.md](result.md) for the measurements and their interpretation.
 
 ## Implemented layouts
 
@@ -84,7 +84,7 @@ Each run writes to a new `results/experiment_<tag>/` directory. Set `RUN_TAG`
 to choose a readable suffix or `RESULTS_ROOT` to choose a directory explicitly.
 The runner writes per-run summaries and a generated `report.md` under that
 directory; the report plots are under `plots/`. This generated report is
-separate from the cross-platform project summary in `RESULTS.md`.
+separate from the cross-platform project summary in `result.md`.
 
 Query counts and cache sizes can be reduced for a smaller run:
 
@@ -141,7 +141,7 @@ Full per-query latency traces are written under `raw/`. Those files are
 gitignored because they can be large; keep or transfer them separately if
 you need to retain the complete per-query distributions. The compact
 summaries and the cross-platform interpretation are documented in
-[RESULTS.md](RESULTS.md).
+[result.md](result.md).
 
 SOSD sampling with `--n` takes evenly spaced ranks across the source file,
 not a low-key prefix. The data source, actual row count, machine details,
