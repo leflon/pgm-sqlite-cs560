@@ -10,7 +10,14 @@ has no `xUpdate` callback; it does not implement inserts, updates, deletes,
 WAL, persistence, crash recovery, or transaction/write support. Data and
 indexes are rebuilt from source files when a process starts.
 
-See [result.md](result.md) for the measurements and their interpretation.
+See [result.md](result.md) for the SQLite measurements and their interpretation.
+The original report measures occupied PGM elements. The memory budget experiments
+measure retained buffer capacity.
+
+[Additional studies](STUDIES.md) cover SQLite, DuckDB and PostgreSQL,
+including [online index selection](STUDIES.md#switching-without-a-known-lookup-count),
+[experiments across snapshot sizes](STUDIES.md#online-selection-across-snapshot-sizes)
+and [held-out OpenStreetMap lookups](STUDIES.md#choosing-an-index-on-held-out-openstreetmap-ways).
 
 ## Implemented layouts
 

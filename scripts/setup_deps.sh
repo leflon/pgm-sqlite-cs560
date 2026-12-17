@@ -23,11 +23,12 @@ clone_at() {
 }
 
 # Pinned source snapshots used by the implementation; SOSD contributes its
-# uniform-data generator and the STX B+tree reference implementation.
+# uniform-data generator, STX B+tree and a pinned RadixSpline submodule.
 clone_at https://github.com/gvinciguerra/PGM-index.git \
     c6fcf3d34e55eb0061b01e2f49dfcbdb711f1407 "$ROOT/third_party/PGM-index"
 clone_at https://github.com/learnedsystems/SOSD.git \
     f52f4cba01dfcd37f1574551fccef00198863b88 "$ROOT/third_party/SOSD"
+git -C "$ROOT/third_party/SOSD" submodule update --init --depth 1 -- competitors/rs
 
 SQLITE_VERSION=3460100
 SQLITE_DIR="$ROOT/third_party/sqlite"
@@ -53,4 +54,5 @@ printf 'PGM-index %s\nSOSD %s\nSQLite amalgamation 3.46.1 (%s)\n' \
     c6fcf3d34e55eb0061b01e2f49dfcbdb711f1407 \
     f52f4cba01dfcd37f1574551fccef00198863b88 \
     "$SQLITE_VERSION" > "$ROOT/third_party/VERSIONS.txt"
+printf 'RadixSpline %s\n' "$(git -C "$ROOT/third_party/SOSD/competitors/rs" rev-parse HEAD)" >> "$ROOT/third_party/VERSIONS.txt"
 echo "Dependencies ready. Versions recorded in third_party/VERSIONS.txt"

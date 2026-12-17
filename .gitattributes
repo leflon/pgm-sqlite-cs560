@@ -1,0 +1,5 @@
+# fit.json contains SHA-256 hashes of these exact model bytes.
+models/rank-rbs/*.tsv text eol=lf
+models/rank-rbs-v2/*.tsv text eol=lf
+models/rank-sizes/*.tsv text eol=lf
+*.sh text eol=lf

@@ -19,6 +19,9 @@ struct VtabStats {
     size_t segment_sizeof = 0;
     size_t tree_height = 0;
     uint64_t build_time_ns = 0;
+#ifdef PGM_PROFILE_SEEKS
+    std::shared_ptr<const SeekProfile> seek_profile;
+#endif
 };
 
 // Registers the "pgm_vtab" virtual table module and helper inspection SQL functions on `db`.

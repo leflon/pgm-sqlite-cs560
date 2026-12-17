@@ -21,7 +21,7 @@ struct OsmNodeRecord {
 } // namespace
 
 std::shared_ptr<Dataset> Dataset::load_sosd_binary(const std::string& path, size_t max_keys,
-                                                   bool spread_across_domain) {
+                                                   bool spread_across_domain, bool center_unsigned) {
     std::ifstream in(path, std::ios::binary);
     if (!in.is_open()) {
         throw std::runtime_error("Cannot open SOSD binary file: " + path);
@@ -55,23 +55,20 @@ std::shared_ptr<Dataset> Dataset::load_sosd_binary(const std::string& path, size
         for (size_t j = 0; j < count; ++j) {
             const uint64_t source_position = source_idx + j;
             if (!spread || (source_position % stride == 0 && ds->keys.size() < to_read)) {
-                ds->keys.push_back(static_cast<int64_t>(chunk[j]));
+                const uint64_t key = chunk[j];
+                if (center_unsigned) {
+                    if (key == std::numeric_limits<uint64_t>::max())
+                        throw std::runtime_error("UINT64_MAX maps to the PGM sentinel");
+                    constexpr auto midpoint = uint64_t{1} << 63;
+                    ds->keys.push_back(key >= midpoint ? static_cast<int64_t>(key - midpoint)
+                        : std::numeric_limits<int64_t>::min() + static_cast<int64_t>(key));
+                } else if (key < static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+                    ds->keys.push_back(static_cast<int64_t>(key));
+                }
             }
         }
         source_idx += count;
     }
-
-    // SQLite INTEGER is signed int64_t, and PGMIndex<int64_t> reserves INT64_MAX as sentinel.
-    // Filter out any unsigned keys >= INT64_MAX in-place (e.g. the 5 tail sentinels in fb_200M_uint64).
-    constexpr uint64_t kMaxValidKey = static_cast<uint64_t>(std::numeric_limits<int64_t>::max() - 1);
-    size_t write_idx = 0;
-    for (size_t i = 0; i < ds->keys.size(); ++i) {
-        uint64_t ukey = static_cast<uint64_t>(ds->keys[i]);
-        if (ukey <= kMaxValidKey) {
-            ds->keys[write_idx++] = static_cast<int64_t>(ukey);
-        }
-    }
-    ds->keys.resize(write_idx);
 
     if (!std::is_sorted(ds->keys.begin(), ds->keys.end())) {
         std::sort(ds->keys.begin(), ds->keys.end());

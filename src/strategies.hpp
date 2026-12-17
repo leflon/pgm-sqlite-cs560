@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -59,6 +60,13 @@ public:
     }
 };
 
+#ifdef PGM_PROFILE_SEEKS
+struct SeekProfile {
+    uint64_t calls = 0;
+    uint64_t ns = 0;
+};
+#endif
+
 /**
  * Abstract search strategy interface shared by all virtual table setups (Setups 0..3).
  *
@@ -75,6 +83,26 @@ public:
      * or n if all keys are strictly less than target_key.
      */
     virtual size_t find_first_ge(int64_t target_key) const = 0;
+
+    // Both SQL adapters enter here once per lower-bound seek. Keep rank estimates separate.
+    size_t seek_lower_bound(int64_t key) const {
+#ifdef PGM_PROFILE_SEEKS
+        const auto start = std::chrono::steady_clock::now();
+        const size_t rank = find_first_ge(key);
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        seek_profile->ns += std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
+        ++seek_profile->calls;
+        return rank;
+#else
+        return find_first_ge(key);
+#endif
+    }
+#ifdef PGM_PROFILE_SEEKS
+    const std::shared_ptr<SeekProfile> seek_profile = std::make_shared<SeekProfile>();
+#endif
+
+    // PGM overrides this to return the model prediction without a corrective search.
+    virtual size_t estimate_rank(int64_t key) const { return find_first_ge(key); }
 
     virtual size_t index_size_bytes() const = 0;
     virtual size_t segment_count_level0() const { return 0; }
@@ -140,6 +168,41 @@ private:
     size_t n_;
 };
 
+// One high key per fixed-size block; the first matching block also contains
+// the first matching row when a run of duplicate keys spans block boundaries.
+class SparseIndexStrategy final : public SearchStrategy {
+public:
+    SparseIndexStrategy(const int64_t* keys, size_t count, size_t stride)
+        : keys_(keys), count_(count), stride_(stride) {
+        if (!stride_) throw std::invalid_argument("sparse block stride must be positive");
+        const auto start = std::chrono::steady_clock::now();
+        const size_t blocks = count_ / stride_ + (count_ % stride_ != 0);
+        high_keys_.reserve(blocks);
+        for (size_t block = 0; block < blocks; ++block) {
+            const size_t first = block * stride_;
+            const size_t end = first + std::min(stride_, count_ - first);
+            high_keys_.push_back(keys_[end - 1]);
+        }
+        build_time_ns_ = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - start).count();
+    }
+
+    size_t find_first_ge(int64_t key) const override {
+        const auto block = std::lower_bound(high_keys_.begin(), high_keys_.end(), key);
+        if (block == high_keys_.end()) return count_;
+        const size_t first = static_cast<size_t>(block - high_keys_.begin()) * stride_;
+        const size_t end = first + std::min(stride_, count_ - first);
+        return static_cast<size_t>(std::lower_bound(keys_ + first, keys_ + end, key) - keys_);
+    }
+    size_t index_size_bytes() const override { return high_keys_.capacity() * sizeof(int64_t); }
+    std::string name() const override { return "sparse_stride" + std::to_string(stride_); }
+
+private:
+    const int64_t* keys_;
+    size_t count_, stride_;
+    std::vector<int64_t> high_keys_;
+};
+
 /**
  * Setup 2: In-Memory STX B+-Tree Strategy bulk-loaded over the sorted data.
  * It is a B-tree-family comparison behind the shared virtual-table plumbing; its node
@@ -176,6 +239,7 @@ public:
 
     BTreeStrategy(const int64_t* keys, size_t n)
         : n_(n), allocated_bytes_(0), btree_(std::less<int64_t>(), Alloc(&allocated_bytes_)) {
+        const auto start = std::chrono::steady_clock::now();
         bool has_duplicates = false;
         for (size_t i = 1; i < n; ++i) {
             if (keys[i] == keys[i - 1]) {
@@ -184,11 +248,7 @@ public:
             }
         }
         if (!has_duplicates) {
-            auto t0 = std::chrono::steady_clock::now();
             btree_.bulk_load(KeyIndexIterator{keys, 0}, KeyIndexIterator{keys, n});
-            auto t1 = std::chrono::steady_clock::now();
-            build_time_ns_ = static_cast<uint64_t>(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count());
         } else {
             std::vector<std::pair<int64_t, uint64_t>> pairs;
             pairs.reserve(n);
@@ -197,12 +257,10 @@ public:
                     pairs.emplace_back(keys[i], static_cast<uint64_t>(i));
                 }
             }
-            auto t0 = std::chrono::steady_clock::now();
             btree_.bulk_load(pairs.begin(), pairs.end());
-            auto t1 = std::chrono::steady_clock::now();
-            build_time_ns_ = static_cast<uint64_t>(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count());
         }
+        build_time_ns_ = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - start).count();
     }
 
     size_t find_first_ge(int64_t target_key) const override {
@@ -214,7 +272,7 @@ public:
     }
 
     size_t index_size_bytes() const override {
-        return static_cast<size_t>(allocated_bytes_) + sizeof(btree_);
+        return static_cast<size_t>(allocated_bytes_);
     }
 
     std::string name() const override { return "btree"; }
@@ -233,6 +291,13 @@ class InspectablePGMIndex : public pgm::PGMIndex<K, Epsilon, EpsilonRecursive, F
 public:
     using Base = pgm::PGMIndex<K, Epsilon, EpsilonRecursive, Floating>;
     using Base::Base;
+
+    // Retained auxiliary buffers, on the same basis as SparseIndexStrategy.
+    // The snapshot, inline fields, allocator overhead and build peak are excluded.
+    size_t allocated_bytes() const {
+        return this->segments.capacity() * sizeof(typename Base::Segment)
+             + this->levels_offsets.capacity() * sizeof(size_t);
+    }
 
     size_t total_segments_all_levels() const {
         return this->segments.size();
@@ -263,13 +328,20 @@ public:
 
     size_t find_first_ge(int64_t target_key) const override {
         if (n_ == 0) return 0;
+        if (target_key == std::numeric_limits<int64_t>::max()) return n_;
         auto approx = pgm_.search(target_key);
         const int64_t* it = std::lower_bound(keys_ + approx.lo, keys_ + approx.hi, target_key);
         return static_cast<size_t>(it - keys_);
     }
 
+    size_t estimate_rank(int64_t key) const override {
+        if (n_ == 0 || key <= keys_[0]) return 0;
+        if (key > keys_[n_ - 1]) return n_;
+        return std::min(n_, pgm_.search(key).pos);
+    }
+
     size_t index_size_bytes() const override {
-        return pgm_.size_in_bytes();
+        return pgm_.allocated_bytes();
     }
 
     size_t segment_count_level0() const override {
