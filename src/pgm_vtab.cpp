@@ -1,4 +1,6 @@
 #include "pgm_vtab.hpp"
+#include "lookup_batch.hpp"
+#include "radix_binary.hpp"
 
 #ifdef PGM_VTAB_LOADABLE_EXT
 #include "sqlite3ext.h"
@@ -7,6 +9,7 @@ SQLITE_EXTENSION_INIT1
 
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
@@ -26,6 +29,7 @@ constexpr int kPlanGe       = 1 << 1;
 constexpr int kPlanGt       = 1 << 2;
 constexpr int kPlanLe       = 1 << 3;
 constexpr int kPlanLt       = 1 << 4;
+constexpr int kPlanBatch    = 1 << 5;
 
 enum class EstimateMode { Legacy, Fixed, Histogram, Pgm };
 
@@ -40,6 +44,7 @@ struct PgmVtab {
     const double* lons_ptr = nullptr;
     size_t num_rows = 0;
     bool is_osm = false;
+    bool batch = false;
     EstimateMode estimator = EstimateMode::Legacy;
     size_t histogram_stride = 1;
     std::vector<int64_t> histogram;
@@ -52,6 +57,8 @@ struct PgmCursor {
     size_t n = 0;
     int64_t upper_bound_key = std::numeric_limits<int64_t>::max();
     bool has_upper_bound = false;
+    std::unique_ptr<LookupBatch> batch;
+    sqlite3_int64 batch_row = 0;
 };
 
 std::mutex g_stats_mutex;
@@ -74,12 +81,12 @@ int pgm_vtab_connect(sqlite3* db, void* /*pAux*/, int argc, const char* const* a
     // Expected syntax:
     //   CREATE VIRTUAL TABLE <name> USING pgm_vtab(strategy, epsilon, source[, max_keys[, estimator]]);
     // where:
-    //   strategy: 'floor' | 'binary' | 'btree' | 'pgm' | 'sparse'
-    //   epsilon:  PGM epsilon or the positive block stride for a sparse index
+    //   strategy: 'floor' | 'binary' | 'btree' | 'pgm' | 'sparse' | 'rbs'
+    //   epsilon:  PGM epsilon, sparse block stride, or compact RBS prefix bits
     //   source:   'mem:<id>' | 'dense:<count>' | 'osm:<path>' | '<sosd_binary_path>'
     if (argc < 6 || argc > 8) {
         *pzErr = sqlite3_mprintf(
-            "expected pgm_vtab(strategy, epsilon, source[, max_keys[, fixed|histogram|pgm]])");
+            "expected pgm_vtab(strategy, epsilon, source[, max_keys[, fixed|histogram|pgm|batch]])");
         return SQLITE_ERROR;
     }
 
@@ -107,7 +114,10 @@ int pgm_vtab_connect(sqlite3* db, void* /*pAux*/, int argc, const char* const* a
             ds = Dataset::load_sosd_binary(source_arg, max_keys);
         }
 
-        const char* schema_sql = ds->is_osm
+        const bool batch = argc == 8 && trim_quotes(argv[7]) == "batch" && !ds->is_osm;
+        const char* schema_sql = batch
+            ? "CREATE TABLE x(key INTEGER, val INTEGER, probes BLOB HIDDEN)"
+            : ds->is_osm
             ? "CREATE TABLE x(node_id INTEGER, lat REAL, lon REAL)"
             : "CREATE TABLE x(key INTEGER, val INTEGER)";
 
@@ -127,7 +137,8 @@ int pgm_vtab_connect(sqlite3* db, void* /*pAux*/, int argc, const char* const* a
         vtab->num_rows   = ds->size();
         vtab->is_osm     = ds->is_osm;
 
-        if (argc == 8) {
+        vtab->batch = batch;
+        if (argc == 8 && !batch) {
             const std::string estimator = trim_quotes(argv[7]);
             if (estimator == "fixed") {
                 vtab->estimator = EstimateMode::Fixed;
@@ -151,6 +162,14 @@ int pgm_vtab_connect(sqlite3* db, void* /*pAux*/, int argc, const char* const* a
             vtab->strategy = std::make_unique<FloorStrategy>(vtab->keys_ptr, vtab->num_rows);
         } else if (strat_arg == "binary") {
             vtab->strategy = std::make_unique<BinarySearchStrategy>(vtab->keys_ptr, vtab->num_rows);
+        } else if (strat_arg == "rbs") {
+            const std::string arg = trim_quotes(argv[4]);
+            size_t bits = 0;
+            const auto parsed = std::from_chars(arg.data(), arg.data() + arg.size(), bits);
+            if (parsed.ec != std::errc{} || parsed.ptr != arg.data() + arg.size())
+                throw std::invalid_argument("expected an RBS prefix width");
+            vtab->strategy = std::make_unique<radix::CompactRBS>(
+                vtab->keys_ptr, vtab->num_rows, radix::compact_bytes(bits));
         } else if (strat_arg == "sparse") {
             const std::string arg = trim_quotes(argv[4]);
             size_t stride = 0;
@@ -238,6 +257,18 @@ bool bound_rank(const PgmVtab& v, sqlite3_index_info* info, int index, bool afte
 
 int pgm_vtab_best_index(sqlite3_vtab* pVtab, sqlite3_index_info* pInfo) {
     const auto& v = *reinterpret_cast<const PgmVtab*>(pVtab);
+    if (v.batch) {
+        for (int i = 0; i < pInfo->nConstraint; ++i) {
+            const auto& c = pInfo->aConstraint[i];
+            if (c.usable && c.iColumn == 2 && c.op == SQLITE_INDEX_CONSTRAINT_EQ) {
+                pInfo->idxNum = kPlanBatch;
+                pInfo->aConstraintUsage[i].argvIndex = 1;
+                pInfo->aConstraintUsage[i].omit = 1;
+                return SQLITE_OK;
+            }
+        }
+        return SQLITE_CONSTRAINT;
+    }
     int eq_idx = -1;
     int lower_idx = -1;
     int lower_flag = 0;
@@ -358,16 +389,72 @@ int pgm_vtab_close(sqlite3_vtab_cursor* pCursor) {
     return SQLITE_OK;
 }
 
+// Normalize a comparison against an INTEGER column to an inclusive bound.
+// xBestIndex sets omit=1, so SQLite will not recheck coerced values for us.
+// Return false if no integer can satisfy the predicate.
+bool integer_bound(sqlite3_value* rhs, int op, int64_t& bound) {
+    constexpr auto low = std::numeric_limits<int64_t>::min();
+    constexpr auto high = std::numeric_limits<int64_t>::max();
+    const bool lower = op == kPlanGt || op == kPlanGe;
+    const bool upper = op == kPlanLt || op == kPlanLe;
+    const int type = sqlite3_value_numeric_type(rhs);
+    if (type == SQLITE_NULL) return false;
+    if (type == SQLITE_TEXT || type == SQLITE_BLOB) {
+        // Non-numeric TEXT and BLOB sort after every integer.
+        bound = high;
+        return upper;
+    }
+    if (type == SQLITE_FLOAT) {
+        const double x = sqlite3_value_double(rhs);
+        // INT64_MAX rounds to 2^63 as a double. Check before conversion.
+        if (x >= 0x1p63) { bound = high; return upper; }
+        if (x < -0x1p63) { bound = low; return lower; }
+        if (std::trunc(x) != x) {
+            if (op == kPlanEq) return false;
+            bound = static_cast<int64_t>(lower ? std::ceil(x) : std::floor(x));
+            return true;
+        }
+        bound = static_cast<int64_t>(x);
+    } else {
+        bound = sqlite3_value_int64(rhs);
+    }
+    if (op == kPlanGt) {
+        if (bound == high) return false;
+        ++bound;
+    } else if (op == kPlanLt) {
+        if (bound == low) return false;
+        --bound;
+    }
+    return true;
+}
+
 int pgm_vtab_filter(sqlite3_vtab_cursor* pCursor, int idxNum, const char* /*idxStr*/,
                     int argc, sqlite3_value** argv) {
     auto* cur = reinterpret_cast<PgmCursor*>(pCursor);
     const PgmVtab* vtab = cur->vtab;
     cur->n = vtab->num_rows;
+    cur->idx = cur->n;
+    cur->has_upper_bound = false;
+    if (idxNum == kPlanBatch) {
+        if (argc != 1 || sqlite3_value_type(argv[0]) != SQLITE_BLOB) return SQLITE_MISMATCH;
+        try {
+            cur->batch = std::make_unique<LookupBatch>();
+            cur->batch_row = 0;
+            cur->batch->assign(sqlite3_value_blob(argv[0]), sqlite3_value_bytes(argv[0]));
+            cur->batch->pop(*vtab->dataset, *vtab->strategy, cur->idx);
+            return SQLITE_OK;
+        } catch (const std::bad_alloc&) {
+            return SQLITE_NOMEM;
+        } catch (const std::exception&) {
+            return SQLITE_MISMATCH;
+        }
+    }
 
     // Every strategy returns a candidate row rank; the cursor then walks the
     // original sorted arrays, keeping xColumn/xNext identical across setups.
     if (idxNum == kPlanEq && argc >= 1) {
-        int64_t target = sqlite3_value_int64(argv[0]);
+        int64_t target;
+        if (!integer_bound(argv[0], kPlanEq, target)) return SQLITE_OK;
         cur->idx = vtab->strategy->seek_lower_bound(target);
         cur->upper_bound_key = target;
         cur->has_upper_bound = true;
@@ -375,43 +462,25 @@ int pgm_vtab_filter(sqlite3_vtab_cursor* pCursor, int idxNum, const char* /*idxS
     }
 
     int arg_pos = 0;
-    if ((idxNum & (kPlanGe | kPlanGt)) && arg_pos < argc) {
-        int64_t lo = sqlite3_value_int64(argv[arg_pos++]);
-        if (idxNum & kPlanGt) {
-            // Convert strict comparisons to inclusive bounds without overflowing.
-            if (lo == std::numeric_limits<int64_t>::max()) {
-                cur->idx = cur->n;
-                cur->has_upper_bound = false;
-                return SQLITE_OK;
-            }
-            lo += 1;
-        }
-        cur->idx = vtab->strategy->seek_lower_bound(lo);
-    } else {
-        cur->idx = 0;
-    }
-
-    if ((idxNum & (kPlanLe | kPlanLt)) && arg_pos < argc) {
-        int64_t hi = sqlite3_value_int64(argv[arg_pos++]);
-        if (idxNum & kPlanLt) {
-            if (hi == std::numeric_limits<int64_t>::min()) {
-                cur->idx = cur->n;
-                cur->has_upper_bound = false;
-                return SQLITE_OK;
-            }
-            hi -= 1;
-        }
-        cur->upper_bound_key = hi;
+    const int lower = idxNum & (kPlanGe | kPlanGt);
+    const int upper = idxNum & (kPlanLe | kPlanLt);
+    int64_t lo = 0;
+    if (lower && (arg_pos >= argc || !integer_bound(argv[arg_pos++], lower, lo))) return SQLITE_OK;
+    if (upper) {
+        if (arg_pos >= argc || !integer_bound(argv[arg_pos], upper, cur->upper_bound_key)) return SQLITE_OK;
         cur->has_upper_bound = true;
-    } else {
-        cur->has_upper_bound = false;
     }
-
+    cur->idx = lower ? vtab->strategy->seek_lower_bound(lo) : 0;
     return SQLITE_OK;
 }
 
 int pgm_vtab_next(sqlite3_vtab_cursor* pCursor) {
     auto* cur = reinterpret_cast<PgmCursor*>(pCursor);
+    if (cur->batch) {
+        ++cur->batch_row;
+        if (!cur->batch->pop(*cur->vtab->dataset, *cur->vtab->strategy, cur->idx)) cur->idx = cur->n;
+        return SQLITE_OK;
+    }
     ++cur->idx;
     return SQLITE_OK;
 }
@@ -436,6 +505,9 @@ int pgm_vtab_column(sqlite3_vtab_cursor* pCursor, sqlite3_context* ctx, int iCol
         sqlite3_result_int64(ctx, static_cast<sqlite3_int64>(vtab->keys_ptr[i]));
     } else if (!vtab->is_osm && iCol == 1) {
         sqlite3_result_int64(ctx, static_cast<sqlite3_int64>(vtab->vals_ptr[i]));
+    } else if (cur->batch && iCol == 2) {
+        const auto& keys = cur->batch->keys;
+        sqlite3_result_blob64(ctx, keys.data(), keys.size() * sizeof(int64_t), SQLITE_TRANSIENT);
     } else if (vtab->is_osm && iCol == 1) {
         sqlite3_result_double(ctx, vtab->lats_ptr[i]);
     } else if (vtab->is_osm && iCol == 2) {
@@ -448,7 +520,7 @@ int pgm_vtab_column(sqlite3_vtab_cursor* pCursor, sqlite3_context* ctx, int iCol
 
 int pgm_vtab_rowid(sqlite3_vtab_cursor* pCursor, sqlite_int64* pRowid) {
     auto* cur = reinterpret_cast<const PgmCursor*>(pCursor);
-    *pRowid = static_cast<sqlite_int64>(cur->idx);
+    *pRowid = cur->batch ? cur->batch_row : static_cast<sqlite_int64>(cur->idx);
     return SQLITE_OK;
 }
 

@@ -9,6 +9,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from summarize_paired_study import summarize_trace
+
 
 def run(*args, **kwargs):
     return subprocess.run(args, check=True, capture_output=True, text=True, **kwargs).stdout
@@ -66,11 +69,20 @@ def check_way_trace(study, selector, root):
                 assert (train[-1], test[-1]) == (int(r["calibration_last_way"]), int(r["heldout_last_way"]))
         pooled = run(sys.executable, str(selector), str(output), "--budget-bytes", "512")
         assert "one_shot_trials=2" in pooled and "fixed_binary_median_ms=" in pooled
-    run(*command, "--budget-bytes", "8")
+    limited_flags = [*command, "--budget-bytes", "8", "--seed", "560", "--order", "way"]
+    run(*limited_flags)
     with output.open() as f:
         limited = list(csv.DictReader(f))
     assert all(r["eligible"] == "0" and not r["heldout_total_ns"] and r["train_read_ns"] == "0"
                for r in limited if r["setup_name"] == "pgm_eps64")
+    # Exercise the paired report's handling of blank fields with identical input files.
+    for engine in ("sqlite", "duckdb"):
+        directory = root / "limited" / engine
+        directory.mkdir(parents=True)
+        (directory / "trace.csv").write_bytes(output.read_bytes())
+    summaries = list(summarize_trace(root, "limited", limited_flags))
+    assert len(summaries) == 2 and all(r["pgm_eligible"] == "0" and r["pgm_ms"] == ""
+                                       and r["sparse_ms"] != "" for r in summaries)
     run(*command, "--budget-bytes", "0")
     with output.open() as f:
         forced = list(csv.DictReader(f))
@@ -86,6 +98,32 @@ def check_way_trace(study, selector, root):
     assert bad.returncode and "duplicate highway way ID" in bad.stderr
 
 
+def check_integer_affinity(shell, load, source):
+    # Compare rows with duplicate keys, including values bound through a join.
+    values = ["NULL", "45", "45.0", "45.5", "-0.5", "'45'", "' 4.5e1 '", "'45.5'",
+              "'45xyz'", "''", "X'3435'", "1e999", "-1e999", "9223372036854775807",
+              "9223372036854775808", "-9223372036854775808", "-9223372036854775809",
+              "9.223372036854775e18", "-9.223372036854778e18"]
+    predicates = [f"key {op} {v}" for op in ("=", ">", ">=", "<", "<=") for v in values]
+    predicates += ["key >= 10.5 AND key < 14.1", "key BETWEEN NULL AND 15", "key BETWEEN 0 AND NULL",
+                   "key > 11.0 AND key <= '14.0'", "key IN (NULL, 13.5, '14', X'31')"]
+    for strategy in ("binary,0", "sparse,2", "pgm,64"):
+        sql = [f"CREATE VIRTUAL TABLE v USING pgm_vtab({strategy},'{source.as_posix()}')",
+               "CREATE TABLE native(key INTEGER, val INTEGER)", "INSERT INTO native SELECT * FROM v",
+               "CREATE TABLE inputs(x)", "INSERT INTO inputs VALUES " + ",".join(f"({v})" for v in values)]
+        for pred in predicates:
+            query = "SELECT group_concat(key, ',') FROM (SELECT key FROM {} WHERE " + pred + " ORDER BY key)"
+            sql.append(f"SELECT ({query.format('v')}) IS ({query.format('native')})")
+        for op in ("=", ">", ">=", "<", "<="):
+            sql.append(f"SELECT (SELECT count(*) FROM v WHERE key {op} inputs.x) = "
+                       f"(SELECT count(*) FROM native WHERE key {op} inputs.x) FROM inputs")
+        actual = run(shell, "-batch", "-bail", "-cmd", load, ":memory:", input=";\n".join(sql) + ";\n")
+        rows = actual.splitlines()
+        assert len(rows) == len(predicates) + 5 * len(values)
+        for i, row in enumerate(rows):
+            assert row == "1", (strategy, predicates[i] if i < len(predicates) else i)
+
+
 def main():
     study, shell, extension = sys.argv[1:]
     check_way_tags()
@@ -96,6 +134,7 @@ def main():
         keys = [k // 3 for k in range(150)]
         source.write_bytes(struct.pack(f"<{len(keys) + 1}Q", len(keys), *keys))
         load = f'.load "{Path(extension).as_posix()}" sqlite3_pgmvtab_init'
+        check_integer_affinity(shell, load, source)
         for mode in ("fixed", "histogram", "pgm"):
             create = f"CREATE VIRTUAL TABLE v USING pgm_vtab(pgm,16,'{source.as_posix()}',0,{mode});"
             statements = [

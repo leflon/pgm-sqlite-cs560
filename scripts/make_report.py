@@ -517,7 +517,7 @@ def main():
         f"- Latency plot: {latency_plot_markdown}.",
         "",
         epsilon_sweep_description,
-        "The epsilon axis and plotted metric axis are logarithmic so the space/time changes remain visible across orders of magnitude. Each point's p50/p95/p99 and per-query latency are preserved in the raw `query_latencies.csv` files. PGM index sizes use `PGMIndex::size_in_bytes()` (all levels and level offsets), and segment counts/segment bytes are also written to the summary.",
+        "The epsilon axis and plotted metric axis are logarithmic so the space/time changes remain visible across orders of magnitude. Each point's p50/p95/p99 and per-query latency are preserved in the raw `query_latencies.csv` files. Current builds report the retained capacity of PGM segment and level-offset buffers. Historical runs using `PGMIndex::size_in_bytes()` counted occupied elements. Segment counts and bytes per segment are also written to the summary.",
         "",
         "## Cache-crossover analysis",
         "",

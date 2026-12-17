@@ -108,13 +108,19 @@ def summarize_trace(root, case, args):
         groups = defaultdict(dict)
         for row in rows:
             rep, name = int(row["repeat"]), row["setup_name"]
+            eligible = int(row["index_bytes"]) <= int(row["budget_bytes"])
             if (name in groups[rep] or row["dataset"] != options(args, "--source")[0].removeprefix("osm:")
                     or any(row[key] != options(args, flag)[0] for key, flag in (
                         ("seed", "--seed"), ("order", "--order"), ("budget_bytes", "--budget-bytes"),
                         ("calibration_queries", "--calibration-queries"), ("heldout_queries", "--queries")))
-                    or row["eligible"] != "1" or int(row["index_bytes"]) > int(row["budget_bytes"])):
+                    or row["eligible"] != ("1" if eligible else "0")):
                 raise ValueError(f"{case}/{engine}: unexpected OSM input or candidate")
-            if int(row["heldout_total_ns"]) != int(row["heldout_setup_ns"]) + int(row["heldout_read_ns"]):
+            if not eligible:
+                if (row["selected"] != "0" or int(row["train_read_ns"]) != 0 or
+                        any(row[k] for k in ("predicted_ns", "heldout_setup_ns", "heldout_read_ns",
+                                             "heldout_total_ns", "policy_total_ns"))):
+                    raise ValueError(f"{case}/{engine}: ineligible candidate was used")
+            elif int(row["heldout_total_ns"]) != int(row["heldout_setup_ns"]) + int(row["heldout_read_ns"]):
                 raise ValueError(f"{case}/{engine}: invalid OSM session total")
             groups[rep][name] = row
         if set(groups) != set(range(repeats)):
@@ -130,7 +136,7 @@ def summarize_trace(root, case, args):
             if set(group) != {BINARY, PGM, sparse} or len(selected) != 1:
                 raise ValueError(f"{case}/{engine}: missing or unexpected OSM control/selection")
             chosen = selected[0]
-            fixed = {k: int(r["heldout_total_ns"]) for k, r in group.items()}
+            fixed = {k: int(r["heldout_total_ns"]) for k, r in group.items() if r["eligible"] == "1"}
             for k, value in fixed.items():
                 totals[k].append(value)
             fit, total = int(chosen["calibration_wall_ns"]), int(chosen["policy_total_ns"])
@@ -140,10 +146,14 @@ def summarize_trace(root, case, args):
             calibration.append(fit)
             deltas.append(fixed[BINARY] - total)
             correct += fixed[chosen["setup_name"]] == min(fixed.values())
+        if any(len({r["index_bytes"] for r in rows if r["setup_name"] == name}) != 1
+               for name in (BINARY, PGM, sparse)):
+            raise ValueError(f"{case}/{engine}: index allocation changed between repeats")
         yield dict(case=case, engine=engine, order=rows[0]["order"], queries=rows[0]["heldout_queries"],
                    repeats=repeats, calibration_queries=rows[0]["calibration_queries"],
-                   binary_ms=median_ms(totals[BINARY]), pgm_ms=median_ms(totals[PGM]),
-                   sparse_ms=median_ms(totals[sparse]), calibration_ms=median_ms(calibration),
+                   pgm_bytes=groups[0][PGM]["index_bytes"], pgm_eligible=groups[0][PGM]["eligible"],
+                   binary_ms=median_ms(totals[BINARY]), pgm_ms=median_ms(totals[PGM]) if totals[PGM] else "",
+                   sparse_ms=median_ms(totals[sparse]) if totals[sparse] else "", calibration_ms=median_ms(calibration),
                    policy_ms=median_ms(policy), policy_wins_vs_binary=sum(d > 0 for d in deltas),
                    paired_policy_saving_ms=median_ms(deltas), correct_selections=correct)
 

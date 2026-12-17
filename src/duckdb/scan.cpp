@@ -1,11 +1,19 @@
 #include "scan.hpp"
+#include "radix_binary.hpp"
 
 #include <limits>
 #include <numeric>
 
 ScanSource::ScanSource(const Dataset& data, const study::Candidate& candidate) : data(data) {
+    replace_index(candidate);
+}
+
+void ScanSource::replace_index(const study::Candidate& candidate) {
+    index.reset();
     if (candidate.strategy == "binary")
         index = std::make_unique<BinarySearchStrategy>(data.keys.data(), data.size());
+    else if (candidate.strategy == "rbs")
+        index = std::make_unique<radix::CompactRBS>(data.keys.data(), data.size(), radix::compact_bytes(candidate.parameter));
     else if (candidate.strategy == "sparse")
         index = std::make_unique<SparseIndexStrategy>(data.keys.data(), data.size(), candidate.parameter);
     else if (candidate.strategy == "btree")

@@ -272,7 +272,7 @@ public:
     }
 
     size_t index_size_bytes() const override {
-        return static_cast<size_t>(allocated_bytes_) + sizeof(btree_);
+        return static_cast<size_t>(allocated_bytes_);
     }
 
     std::string name() const override { return "btree"; }
@@ -291,6 +291,13 @@ class InspectablePGMIndex : public pgm::PGMIndex<K, Epsilon, EpsilonRecursive, F
 public:
     using Base = pgm::PGMIndex<K, Epsilon, EpsilonRecursive, Floating>;
     using Base::Base;
+
+    // Retained auxiliary buffers, on the same basis as SparseIndexStrategy.
+    // The snapshot, inline fields, allocator overhead and build peak are excluded.
+    size_t allocated_bytes() const {
+        return this->segments.capacity() * sizeof(typename Base::Segment)
+             + this->levels_offsets.capacity() * sizeof(size_t);
+    }
 
     size_t total_segments_all_levels() const {
         return this->segments.size();
@@ -334,7 +341,7 @@ public:
     }
 
     size_t index_size_bytes() const override {
-        return pgm_.size_in_bytes();
+        return pgm_.allocated_bytes();
     }
 
     size_t segment_count_level0() const override {

@@ -46,3 +46,26 @@ if(WIN32)
     add_custom_command(TARGET pgm_duckdb_bench POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:study_duckdb>" "$<TARGET_FILE_DIR:pgm_duckdb_bench>" VERBATIM)
 endif()
+
+if(PGM_BUILD_REUSE_STUDY)
+    add_executable(reuse_duckdb reuse_duckdb.cpp scan.cpp ../reuse_study.cpp ../dataset.cpp ../study.cpp)
+    target_include_directories(reuse_duckdb PRIVATE ${STUDY_INCLUDES})
+    target_link_libraries(reuse_duckdb PRIVATE study_duckdb)
+    set_target_properties(reuse_duckdb PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    if(WIN32)
+        add_custom_command(TARGET reuse_duckdb POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:study_duckdb>" "$<TARGET_FILE_DIR:reuse_duckdb>" VERBATIM)
+    endif()
+endif()
+
+if(PGM_BUILD_EVENT_STUDY)
+    add_executable(pgm_event_duckdb event_duckdb.cpp ../event_study.cpp)
+    target_include_directories(pgm_event_duckdb PRIVATE ${STUDY_INCLUDES})
+    target_compile_definitions(pgm_event_duckdb PRIVATE EVENT_ENGINE_NAME="duckdb")
+    target_link_libraries(pgm_event_duckdb PRIVATE study_duckdb)
+    set_target_properties(pgm_event_duckdb PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    if(WIN32)
+        add_custom_command(TARGET pgm_event_duckdb POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:study_duckdb>" "$<TARGET_FILE_DIR:pgm_event_duckdb>" VERBATIM)
+    endif()
+endif()
