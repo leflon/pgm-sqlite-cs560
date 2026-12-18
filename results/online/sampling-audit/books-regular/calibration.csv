@@ -1,0 +1,4 @@
+dataset,n,seed,repeat,cal_seed,cal_queries,cal_order,candidate,index_bytes,setup_ns,read_ns,checksum,calibration_ns
+"results/online/sampling-audit/tmp2o_1lkfk.bin",1000000,560,0,560,512,0,sparse123,65048,403000,168200,2585194724,11203900
+"results/online/sampling-audit/tmp2o_1lkfk.bin",1000000,560,0,560,512,1,binary,0,39700,198600,2585194724,11203900
+"results/online/sampling-audit/tmp2o_1lkfk.bin",1000000,560,0,560,512,2,pgm64,3936,10245800,110500,2585194724,11203900

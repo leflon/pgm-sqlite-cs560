@@ -1,0 +1,29 @@
+{
+  "engine": "duckdb",
+  "rows": 1000000,
+  "seed": 12000,
+  "repeats": 6,
+  "horizons": [
+    1000,
+    10000,
+    100000,
+    400000,
+    1000000
+  ],
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+  "control": "pgm64",
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64"
+  },
+  "exe_sha256": "ad815c5e9d64030ae59bda2719d669aa31f4180ec62e488331745d691d9922af",
+  "model_origins": {
+    "previous": "results\\metadata-duckdb",
+    "corrected": "results\\estimator-v2\\models\\duckdb"
+  },
+  "model_sha256": {
+    "previous": "a469606e80764be56550f5f43c507f6483cfc55f5722e523f1319ac252ee7fb9",
+    "corrected": "b4583982433b6bbd6518d74766070067032083dcf9937688d21949e248c905a0"
+  }
+}

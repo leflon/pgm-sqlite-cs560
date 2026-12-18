@@ -3,3 +3,8 @@ models/rank-rbs/*.tsv text eol=lf
 models/rank-rbs-v2/*.tsv text eol=lf
 models/rank-sizes/*.tsv text eol=lf
 *.sh text eol=lf
+
+# Preserve the original bytes for benchmark manifests and checksum validation.
+results/**/*.csv -text whitespace=cr-at-eol
+results/**/*.tsv -text whitespace=cr-at-eol
+results/**/*.json -text whitespace=cr-at-eol

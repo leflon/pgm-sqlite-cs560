@@ -1,0 +1,33 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+  "options": [
+    "--rows",
+    "1000000",
+    "--seed",
+    "560",
+    "--repeats",
+    "3",
+    "--calibration-queries",
+    "32",
+    "--horizons",
+    "1000,10000"
+  ],
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64"
+  },
+  "sha256": {
+    "postgres": "7ef46817ea4263a03be61d2819f5421fabde5dda3994581e4da7f9cd3f6271cb"
+  },
+  "elapsed_seconds": {
+    "facebook/postgres": 1.0932216999935918,
+    "wikipedia/postgres": 1.1419978000049014
+  },
+  "modules_sha256": {
+    "postgres": "e0b0c3178412345bacbf45c93bf421f4b46d7c8f7c33a47e65b76439daa6f725"
+  },
+  "server_versions": {
+    "postgres": "PostgreSQL 17.12"
+  }
+}

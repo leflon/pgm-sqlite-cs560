@@ -1,0 +1,11 @@
+dataset,n,phase,repeat,seed,setup_name,index_bytes,build_time_ns,setup_ns,point_queries,range_queries,point_total_ns,range_total_ns,total_ns,checksum
+"uniform_dense_120",120,calibration,0,560,pgm_eps256,48,29600,132100,20000,256,3012100,145200,3289400,13470719
+"uniform_dense_120",120,calibration,0,560,binary,0,0,44200,20000,256,2923600,143800,3111600,13470719
+"uniform_dense_120",120,calibration,0,560,pgm_eps16,48,18800,51100,20000,256,3003200,148000,3202400,13470719
+"uniform_dense_120",120,calibration,0,560,pgm_eps64,48,16300,43100,20000,256,3041300,147200,3231600,13470719
+"uniform_dense_120",120,calibration,0,560,pgm_eps1024,48,15100,37800,20000,256,3070400,144600,3252800,13470719
+"uniform_dense_120",120,heldout,0,562,pgm_eps16,48,14200,61400,20,2,,,65800,22638
+"uniform_dense_120",120,heldout,0,562,pgm_eps256,48,53900,67800,20,2,,,72400,22638
+"uniform_dense_120",120,heldout,0,562,pgm_eps1024,48,12100,23500,20,2,,,27900,22638
+"uniform_dense_120",120,heldout,0,562,pgm_eps64,48,11800,23500,20,2,,,27800,22638
+"uniform_dense_120",120,heldout,0,562,binary,0,0,10800,20,2,,,15200,22638

@@ -1,0 +1,92 @@
+{
+  "engine": "duckdb",
+  "rows": 1000000,
+  "seed": 93200,
+  "repeats": 6,
+  "jobs": 1,
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64",
+    "books": "data/books_1M_uint64",
+    "osm_cellids": "data/osm_cellids_1M_uint64"
+  },
+  "sample_sha256": {
+    "books": "358456c9c8ce2e8c7f6908d45c9f39030686efa6bb9cf42d94a0a4b3e6387fc8",
+    "osm_cellids": "39f71f4d6976df57930edb8b1a39806c37a7419408e1181e503f67bd7f5041b1"
+  },
+  "horizons": [
+    1000,
+    10000,
+    100000,
+    400000,
+    1000000,
+    1500000,
+    2000000,
+    2500000,
+    3000000,
+    3500000,
+    4000000
+  ],
+  "model_sha256": "b4583982433b6bbd6518d74766070067032083dcf9937688d21949e248c905a0",
+  "exe_sha256": "2f77c0cb63ff17c50455341b27ad233548d4dfafff09ad6f64741faddac3540e",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+  "accounting": "retained auxiliary buffer capacity",
+  "epsilon": 64,
+  "center_unsigned": [
+    "books",
+    "osm_cellids"
+  ],
+  "batch_size": 1,
+  "rank_fit": {
+    "training_sha256": [
+      "83ea42f519b5eaf3f103b2ff88b83b8d90587b83e07157fb9d6daf13a79dd502",
+      "8af1a94769ec9d418ff0d6bb7d234fee3e09d21735d88784eeabf0c52965c71a",
+      "6ef5dd2037e63158faded1620e6dff7a43fb0abe000e4799432f48582ddb9e98"
+    ],
+    "profiles": 48,
+    "repeats": 24,
+    "rows": 1000000,
+    "epsilon": 64,
+    "features": [
+      "duplicate",
+      "local_bend",
+      "span_skew",
+      "p50_1",
+      "p90_1",
+      "over_1",
+      "p50_2",
+      "p90_2",
+      "over_2",
+      "p50_4",
+      "p90_4",
+      "over_4"
+    ],
+    "fast_quartile": true,
+    "retained": 6,
+    "rank": {
+      "penalty": 64.0,
+      "cv_mae_ms": {
+        "0.1": 0.7505512073146736,
+        "1.0": 0.6734861535480905,
+        "4.0": 0.638446616771983,
+        "16.0": 0.6020754939185502,
+        "64.0": 0.5726338179569476
+      },
+      "size_log_offset": -0.400806777767837,
+      "sha256": "a49fc529489a422d6a9b6ba308361db27769abf04938bd678d2b5e3af3433155"
+    },
+    "basic": {
+      "penalty": 64.0,
+      "cv_mae_ms": {
+        "0.1": 0.6757485173726927,
+        "1.0": 0.6733460834251933,
+        "4.0": 0.6661756983506174,
+        "16.0": 0.6463376200930565,
+        "64.0": 0.6234212301956261
+      },
+      "size_log_offset": -0.5615222265438593,
+      "sha256": "85b1426b53d1018a1087e7e3336ffb27be394d053da8bc1f2766b6223db88f46"
+    }
+  }
+}

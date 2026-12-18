@@ -1,0 +1,15 @@
+field,value
+version,DuckDB v1.4.3
+n,1000000
+groups,128
+seed,560
+repeats,5
+hours,96
+windows_per_regime,8
+snapshot_fingerprint,1574761245251115679
+pgm_bytes,2336
+pgm_build_ns,8999200
+histogram_bytes,2336
+histogram_build_ns,1900
+sorted_timestamp_bytes,8000000
+device_counts_bytes,1024

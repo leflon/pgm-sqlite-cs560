@@ -1,0 +1,4 @@
+dataset,n,seed,repeat,cal_seed,cal_queries,cal_order,candidate,index_bytes,setup_ns,read_ns,checksum,calibration_ns
+"results/online/sampling-audit/tmp08i9czrb.bin",1000000,560,0,560,512,0,sparse123,65048,471400,194200,2625384156,13916800
+"results/online/sampling-audit/tmp08i9czrb.bin",1000000,560,0,560,512,1,binary,0,45400,219200,2625384156,13916800
+"results/online/sampling-audit/tmp08i9czrb.bin",1000000,560,0,560,512,2,pgm64,13200,12661200,272500,2625384156,13916800

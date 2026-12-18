@@ -1,0 +1,2 @@
+repeat,eval_seed,queries,cap_bytes,requested,chosen,index_bytes,decision_ns,setup_ns,read_ns,total_ns,checksum
+0,93201,1000000,8816,sparse908,sparse908,8816,46800,436900,220371700,220855400,5005089645268

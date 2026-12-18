@@ -1,0 +1,20 @@
+{
+  "trained_on": "original synthetic training, same 3 repeats and same nearest profile",
+  "paired_rule": "median across matched repeats of (setup_candidate - setup_binary) + horizon * (read_candidate - read_binary) / 4096; choose minimum",
+  "evaluation_base_seed": 8600,
+  "repeats": 6,
+  "validation_engines": [
+    "sqlite",
+    "postgres"
+  ],
+  "fixed_reference": "sparse123",
+  "horizons": [
+    1000,
+    10000,
+    100000,
+    400000,
+    1000000
+  ],
+  "score": "paired fixed-arm setup+read replay on the same eval stream; no decision-time fee",
+  "choices_sha256": "bd2b68e54892d5132251762fce567b0c4862e4455c9538c95540ca7d6cd41072"
+}

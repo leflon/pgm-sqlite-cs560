@@ -1,0 +1,12 @@
+repeat,eval_seed,queries,profile,requested,decision_ns
+0,91701,1000,"blocks",binary,7800
+0,91701,10000,"blocks",sparse123,4700
+0,91701,100000,"blocks",sparse123,4700
+0,91701,400000,"blocks",sparse123,4500
+0,91701,1000000,"blocks",sparse123,4600
+0,91701,1500000,"blocks",sparse123,4500
+0,91701,2000000,"blocks",sparse123,4500
+0,91701,2500000,"blocks",sparse123,4500
+0,91701,3000000,"blocks",sparse123,4600
+0,91701,3500000,"blocks",pgm64,4600
+0,91701,4000000,"blocks",pgm64,4500

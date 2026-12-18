@@ -1,0 +1,2 @@
+repeat,eval_seed,queries,cap_bytes,requested,chosen,index_bytes,decision_ns,setup_ns,read_ns,total_ns,checksum,on_pgm_reject,batch_size,statements
+0,96505,16000000,4096,pgm64,rbs10,4096,52800,30552500,2814129900,2844735200,80010189541916,rbs10,512,31250

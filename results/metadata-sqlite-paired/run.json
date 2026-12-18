@@ -1,0 +1,43 @@
+{
+  "engine": "sqlite",
+  "exe_sha256": "260a55af2dd6fa99727a3101710815bbcc126222042fbc04bfb411a3230e9001",
+  "rows": 1000000,
+  "repeats": 3,
+  "train_seed": 9050,
+  "eval_seed": 560,
+  "training_queries": 4096,
+  "horizons": [
+    1000,
+    10000,
+    100000,
+    400000,
+    1000000
+  ],
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64"
+  },
+  "base_root": "results\\strategy-reuse",
+  "training_seconds": {
+    "linear": 0.160581899996032,
+    "quadratic": 0.11334850000275765,
+    "blocks": 0.12800569999672007,
+    "bursts": 0.0663020000065444
+  },
+  "eval_seconds": {
+    "facebook": 2.5530919000011636,
+    "wikipedia": 2.716777399997227
+  },
+  "training_input_sha256": {
+    "linear": "78b23839e0f57477218fa77c6ab5a90a701c545290676dc3934212b6fb5c35d3",
+    "quadratic": "3ba7f247c0bd22f4ccf9450abc0a8ad4b4007bc1ab4309b0b3182e7e15840139",
+    "blocks": "cbee8a9db2739aa2f4e5dcb0d243ad925410667cd3919ad3a8ba2b4d4b87a9e8",
+    "bursts": "89bb349bc3dbd0a335f77f7ef9162d01daebd0ce74e61c42007dfac09da45afd"
+  },
+  "control_name": "sparse123",
+  "control_selection_summary_sha256": "98e5b8aca992a0a1e65587d1bce0d798f8c3914b3da69b8e66bc68004f371292",
+  "training_wall_seconds": 0.8458852999901865,
+  "training_origin": "results\\metadata-sqlite",
+  "training_manifest_sha256": "11c4cc0405df53fedd8773892b948ca8ae6a87db0e0a7fd66604936868149250",
+  "model_sha256": "a6bb0b90b09a8d74fd7a3d2fa53b64f9724dd9564628189d36a9ded1aeff5dcd"
+}

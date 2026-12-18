@@ -1,0 +1,17 @@
+field,value
+version,SQLite 3.46.1 ANALYZE STAT4
+n,1000000
+groups,128
+seed,2026
+repeats,5
+hours,96
+windows_per_regime,8
+snapshot_fingerprint,5380985489132846351
+layout,shuffled
+physical_fingerprint,645277275057636951
+pgm_bytes,2024
+pgm_build_ns,8964600
+histogram_bytes,2024
+histogram_build_ns,1200
+sorted_timestamp_bytes,8000000
+device_counts_bytes,1024

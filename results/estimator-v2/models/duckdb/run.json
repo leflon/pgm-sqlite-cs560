@@ -1,0 +1,38 @@
+{
+  "engine": "duckdb",
+  "exe_sha256": "ad815c5e9d64030ae59bda2719d669aa31f4180ec62e488331745d691d9922af",
+  "rows": 1000000,
+  "repeats": 3,
+  "train_seed": 9050,
+  "eval_seed": 560,
+  "training_queries": 4096,
+  "training_repeats": 12,
+  "training_format": "paired-v2",
+  "horizons": [
+    1000,
+    10000,
+    100000,
+    400000,
+    1000000
+  ],
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64"
+  },
+  "training_seconds": {
+    "linear": 13.262373899997328,
+    "quadratic": 11.79589290000149,
+    "blocks": 12.658062299989979,
+    "bursts": 14.182788399994024
+  },
+  "eval_seconds": {},
+  "training_input_sha256": {
+    "linear": "78b23839e0f57477218fa77c6ab5a90a701c545290676dc3934212b6fb5c35d3",
+    "quadratic": "3ba7f247c0bd22f4ccf9450abc0a8ad4b4007bc1ab4309b0b3182e7e15840139",
+    "blocks": "cbee8a9db2739aa2f4e5dcb0d243ad925410667cd3919ad3a8ba2b4d4b87a9e8",
+    "bursts": "89bb349bc3dbd0a335f77f7ef9162d01daebd0ce74e61c42007dfac09da45afd"
+  },
+  "train_only": true,
+  "training_wall_seconds": 52.34452070000407,
+  "model_sha256": "b4583982433b6bbd6518d74766070067032083dcf9937688d21949e248c905a0"
+}

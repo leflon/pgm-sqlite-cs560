@@ -1,0 +1,26 @@
+{
+  "engine": "postgres",
+  "rows": 1000000,
+  "seed": 86000,
+  "repeats": 6,
+  "jobs": 12,
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64"
+  },
+  "horizons": [
+    1000,
+    10000,
+    100000,
+    400000,
+    1000000
+  ],
+  "model_sha256": "5b8143e0f8ddf6bcaa04d3ebdc7ae1d790edeff95415ad3a1c19572942f6a8a5",
+  "exe_sha256": "eb56bd8aeeb18b49151b2d50c48b36d9eb464d26f414b5015f347035c137831d",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+  "accounting": "retained auxiliary buffer capacity",
+  "epsilon": 64,
+  "module_sha256": "2dec230f732671ba964849a7868acbbe75884ef65cea2c49dafeb2964428574a",
+  "server": "PostgreSQL 17.12"
+}

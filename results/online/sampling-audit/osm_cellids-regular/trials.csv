@@ -1,0 +1,5 @@
+dataset,n,seed,repeat,eval_seed,queries,arm,chosen,index_bytes,setup_ns,read_ns,calibration_ns,selection_ns,total_ns,checksum,run_order
+"results/online/sampling-audit/tmpdks7sb3a.bin",1000000,560,0,561,512,selector,binary,0,85400,135000,15998600,100,16219100,2628661084,0
+"results/online/sampling-audit/tmpdks7sb3a.bin",1000000,560,0,561,512,binary,binary,0,31200,161500,0,0,192700,2628661084,1
+"results/online/sampling-audit/tmpdks7sb3a.bin",1000000,560,0,561,512,sparse123,sparse123,65048,130100,157900,0,0,288000,2628661084,2
+"results/online/sampling-audit/tmpdks7sb3a.bin",1000000,560,0,561,512,pgm64,pgm64,44464,14755000,180300,0,0,14935300,2628661084,3

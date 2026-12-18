@@ -1,0 +1,42 @@
+{
+  "engine": "postgres",
+  "exe_sha256": "7ef46817ea4263a03be61d2819f5421fabde5dda3994581e4da7f9cd3f6271cb",
+  "rows": 1000000,
+  "repeats": 3,
+  "train_seed": 9050,
+  "eval_seed": 560,
+  "training_queries": 4096,
+  "horizons": [
+    1000,
+    10000,
+    100000,
+    400000,
+    1000000
+  ],
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64"
+  },
+  "base_root": "results\\strategy-reuse-postgres",
+  "training_seconds": {
+    "linear": 0.19218480000563432,
+    "quadratic": 0.1793026999948779,
+    "blocks": 0.18199520000780467,
+    "bursts": 0.12893289999919944
+  },
+  "eval_seconds": {
+    "facebook": 7.064694399989094,
+    "wikipedia": 7.044640799998888
+  },
+  "training_input_sha256": {
+    "linear": "78b23839e0f57477218fa77c6ab5a90a701c545290676dc3934212b6fb5c35d3",
+    "quadratic": "3ba7f247c0bd22f4ccf9450abc0a8ad4b4007bc1ab4309b0b3182e7e15840139",
+    "blocks": "cbee8a9db2739aa2f4e5dcb0d243ad925410667cd3919ad3a8ba2b4d4b87a9e8",
+    "bursts": "89bb349bc3dbd0a335f77f7ef9162d01daebd0ce74e61c42007dfac09da45afd"
+  },
+  "control_name": "sparse123",
+  "control_selection_summary_sha256": "fe7dc2ce39371d6a1a8193add82c5b8cbe2806c3c04baf8c9a45818267a4b4ff",
+  "module_sha256": "55e30331d5598854b69f88d853494635d33235f658dec9337dece5f43abbe4c9",
+  "training_wall_seconds": 1.0738585999934003,
+  "model_sha256": "baa703b03baaa94c29f680ee075722c633dac42c5600799dc7fb1d7f86de5e98"
+}

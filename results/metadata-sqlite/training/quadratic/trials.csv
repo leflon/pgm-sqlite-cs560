@@ -1,0 +1,13 @@
+dataset,n,seed,repeat,eval_seed,queries,arm,chosen,index_bytes,setup_ns,read_ns,calibration_ns,selection_ns,total_ns,checksum,run_order
+"inputs/quadratic.bin",1000000,9050,0,9051,1,binary,binary,0,66000,600,0,0,66600,1922502,0
+"inputs/quadratic.bin",1000000,9050,0,9051,1,selector,sparse123,65048,60200,500,17441500,100,17502300,1922502,1
+"inputs/quadratic.bin",1000000,9050,0,9051,1,sparse123,sparse123,65048,56700,400,0,0,57100,1922502,2
+"inputs/quadratic.bin",1000000,9050,0,9051,1,pgm64,pgm64,1136,14108200,1000,0,0,14109200,1922502,5
+"inputs/quadratic.bin",1000000,9050,1,9053,1,sparse123,sparse123,65048,195100,3000,0,0,198100,5553272,0
+"inputs/quadratic.bin",1000000,9050,1,9053,1,pgm64,pgm64,1136,14208500,800,0,0,14209300,5553272,1
+"inputs/quadratic.bin",1000000,9050,1,9053,1,selector,binary,0,51700,900,17036100,0,17088700,5553272,2
+"inputs/quadratic.bin",1000000,9050,1,9053,1,binary,binary,0,34900,300,0,0,35200,5553272,4
+"inputs/quadratic.bin",1000000,9050,2,9055,1,selector,binary,0,40400,500,17093000,100,17134000,6213702,1
+"inputs/quadratic.bin",1000000,9050,2,9055,1,sparse123,sparse123,65048,52500,500,0,0,53000,6213702,2
+"inputs/quadratic.bin",1000000,9050,2,9055,1,pgm64,pgm64,1136,14072900,600,0,0,14073500,6213702,4
+"inputs/quadratic.bin",1000000,9050,2,9055,1,binary,binary,0,34900,600,0,0,35500,6213702,5

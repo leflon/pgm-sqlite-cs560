@@ -1,0 +1,9 @@
+case,engine,order,queries,repeats,calibration_queries,binary_ms,pgm_ms,sparse_ms,calibration_ms,policy_ms,policy_wins_vs_binary,paired_policy_saving_ms,correct_selections
+osm/way-500,sqlite,way,500,3,120,0.1511,26.5949,0.1536,26.5882,26.745,0,-26.5882,1
+osm/way-500,duckdb,way,500,3,120,41.727,68.0316,41.8642,74.8668,116.5377,0,-74.8668,2
+osm/way-20000,sqlite,way,20000,3,120,3.8868,30.914,3.9764,26.7228,30.764,0,-26.7132,3
+osm/way-20000,duckdb,way,20000,3,120,1515.7012,1539.6205,1485.7345,77.5785,1575.78,2,29.0409,1
+osm/shuffled-500,sqlite,shuffled,500,3,120,0.1377,26.229,0.1517,26.3572,26.5047,0,-26.3572,3
+osm/shuffled-500,duckdb,shuffled,500,3,120,41.3878,67.5678,41.1599,72.7423,113.9099,0,-72.7423,0
+osm/shuffled-20000,sqlite,shuffled,20000,3,120,4.2709,30.6493,4.1949,26.3297,30.5391,0,-26.2837,1
+osm/shuffled-20000,duckdb,shuffled,20000,3,120,1521.3164,1546.7515,1534.403,78.7522,1613.1552,0,-81.7665,1

@@ -1,0 +1,41 @@
+{
+  "engine": "duckdb",
+  "exe_sha256": "39bc11ad28298eb1ed7333020fb19d82bf48477052877e6d21ebc063dc5bcf85",
+  "rows": 1000000,
+  "repeats": 3,
+  "train_seed": 9050,
+  "eval_seed": 560,
+  "training_queries": 4096,
+  "horizons": [
+    1000,
+    10000,
+    100000,
+    400000,
+    1000000
+  ],
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64"
+  },
+  "base_root": "results\\strategy-reuse",
+  "training_seconds": {
+    "linear": 2.742561899998691,
+    "quadratic": 2.726613799997722,
+    "blocks": 2.7393405999901006,
+    "bursts": 2.6939801999978954
+  },
+  "eval_seconds": {
+    "facebook": 460.86645000000135,
+    "wikipedia": 460.5003072999971
+  },
+  "training_input_sha256": {
+    "linear": "78b23839e0f57477218fa77c6ab5a90a701c545290676dc3934212b6fb5c35d3",
+    "quadratic": "3ba7f247c0bd22f4ccf9450abc0a8ad4b4007bc1ab4309b0b3182e7e15840139",
+    "blocks": "cbee8a9db2739aa2f4e5dcb0d243ad925410667cd3919ad3a8ba2b4d4b87a9e8",
+    "bursts": "89bb349bc3dbd0a335f77f7ef9162d01daebd0ce74e61c42007dfac09da45afd"
+  },
+  "control_name": "pgm64",
+  "control_selection_summary_sha256": "98e5b8aca992a0a1e65587d1bce0d798f8c3914b3da69b8e66bc68004f371292",
+  "training_wall_seconds": 11.283546400009072,
+  "model_sha256": "a469606e80764be56550f5f43c507f6483cfc55f5722e523f1319ac252ee7fb9"
+}

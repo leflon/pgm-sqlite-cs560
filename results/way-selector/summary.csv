@@ -1,0 +1,5 @@
+order,queries,repeats,median_calibration_ms,median_selected_session_ms,median_policy_ms,median_fixed_binary_ms,median_fixed_sparse_ms,median_fixed_pgm_ms,median_paired_gap_ms,median_paired_saving_without_calibration_ms,policy_wins,correct_selections,binary_selections,sparse_selections,pgm_selections
+shuffled,100000,21,38.8406,21.7677,60.6473,22.5056,21.2765,47.9622,38.2635,0.4478,0,13,6,15,0
+shuffled,400000,21,38.9482,92.7141,130.998,97.4257,92.2808,119.5828,33.5911,5.3197,0,19,2,19,0
+way,100000,21,37.6302,19.3431,56.7733,19.3,19.2913,45.6257,37.4707,0.0,0,13,8,13,0
+way,400000,21,37.9817,81.4469,119.6493,82.118,81.0853,106.8773,37.5753,0.0,0,12,8,13,0

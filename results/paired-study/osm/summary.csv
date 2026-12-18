@@ -1,0 +1,9 @@
+order,heldout_queries,calibration_queries,engine,seed,repeats,calibration_ways,heldout_ways,binary_ms,sparse_ms,pgm_ms,calibration_ms,policy_ms,fastest_fixed_by_median,policy_wins_vs_binary,correct_selections,paired_binary_minus_policy_ms,binary_fastest_repeats,sparse_fastest_repeats,pgm_fastest_repeats,binary_selected_repeats,sparse_selected_repeats,pgm_selected_repeats
+way,500,120,sqlite,560,3,27,94,0.1511,0.1536,26.5949,26.5882,26.745,binary,0,1,-26.5882,1,2,0,3,0,0
+way,500,120,duckdb,560,3,27,94,41.727,41.8642,68.0316,74.8668,116.5377,binary,0,2,-74.8668,2,1,0,3,0,0
+way,20000,120,sqlite,560,3,27,4321,3.8868,3.9764,30.914,26.7228,30.764,binary,0,3,-26.7132,2,1,0,2,1,0
+way,20000,120,duckdb,560,3,27,4321,1515.7012,1485.7345,1539.6205,77.5785,1575.78,sparse_stride241,2,1,29.0409,0,3,0,1,1,1
+shuffled,500,120,sqlite,560,3,27,94,0.1377,0.1517,26.229,26.3572,26.5047,binary,0,3,-26.3572,3,0,0,3,0,0
+shuffled,500,120,duckdb,560,3,27,94,41.3878,41.1599,67.5678,72.7423,113.9099,sparse_stride241,0,0,-72.7423,0,3,0,3,0,0
+shuffled,20000,120,sqlite,560,3,27,4321,4.2709,4.1949,30.6493,26.3297,30.5391,sparse_stride241,0,1,-26.2837,0,3,0,2,1,0
+shuffled,20000,120,duckdb,560,3,27,4321,1521.3164,1534.403,1546.7515,78.7522,1613.1552,binary,0,1,-81.7665,2,0,1,2,1,0

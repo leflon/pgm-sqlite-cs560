@@ -1,0 +1,24 @@
+{
+  "engine": "duckdb",
+  "rows": 1000000,
+  "seed": 86000,
+  "repeats": 6,
+  "jobs": 12,
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64"
+  },
+  "horizons": [
+    1000,
+    10000,
+    100000,
+    400000,
+    1000000
+  ],
+  "model_sha256": "b4583982433b6bbd6518d74766070067032083dcf9937688d21949e248c905a0",
+  "exe_sha256": "563c8e7af7f2cf5d8215a2f39bc4992a8b21b9f911cb976c21b3ef4bf61d28f8",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+  "accounting": "retained auxiliary buffer capacity",
+  "epsilon": 64
+}

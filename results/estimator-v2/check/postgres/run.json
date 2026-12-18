@@ -1,0 +1,31 @@
+{
+  "engine": "postgres",
+  "rows": 1000000,
+  "seed": 12000,
+  "repeats": 6,
+  "horizons": [
+    1000,
+    10000,
+    100000,
+    400000,
+    1000000
+  ],
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+  "control": "sparse123",
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64"
+  },
+  "exe_sha256": "eb56bd8aeeb18b49151b2d50c48b36d9eb464d26f414b5015f347035c137831d",
+  "model_origins": {
+    "previous": "results\\metadata-postgres",
+    "corrected": "results\\estimator-v2\\models\\postgres"
+  },
+  "model_sha256": {
+    "previous": "baa703b03baaa94c29f680ee075722c633dac42c5600799dc7fb1d7f86de5e98",
+    "corrected": "5b8143e0f8ddf6bcaa04d3ebdc7ae1d790edeff95415ad3a1c19572942f6a8a5"
+  },
+  "module_sha256": "13133cb6b794f45e08399c27ecf580fc6e17dafb51cb955e664add0d4f6098b4",
+  "server": "PostgreSQL 17.12"
+}

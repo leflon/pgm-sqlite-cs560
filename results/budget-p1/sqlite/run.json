@@ -1,0 +1,24 @@
+{
+  "engine": "sqlite",
+  "rows": 1000000,
+  "seed": 86000,
+  "repeats": 6,
+  "jobs": 12,
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64"
+  },
+  "horizons": [
+    1000,
+    10000,
+    100000,
+    400000,
+    1000000
+  ],
+  "model_sha256": "c80a8d2276429edbc3dd4dac474a4ca5eca6337c8f163998b8050cdd6634ef25",
+  "exe_sha256": "0451386225fb2d571bdafdba54a1d2349176b554fdf8b8438b1ab85eb4008166",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+  "accounting": "retained auxiliary buffer capacity",
+  "epsilon": 64
+}

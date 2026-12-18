@@ -1,0 +1,6 @@
+repeat,eval_seed,queries,profile,requested,decision_ns
+4,91709,1000,"quadratic",binary,11400
+4,91709,10000,"quadratic",binary,5100
+4,91709,100000,"quadratic",pgm64,5000
+4,91709,400000,"quadratic",pgm64,5000
+4,91709,1000000,"quadratic",pgm64,5600

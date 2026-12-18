@@ -1,0 +1,29 @@
+{
+  "engine": "sqlite",
+  "rows": 1000000,
+  "seed": 12000,
+  "repeats": 6,
+  "horizons": [
+    1000,
+    10000,
+    100000,
+    400000,
+    1000000
+  ],
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+  "control": "sparse123",
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64"
+  },
+  "exe_sha256": "5e0a7630dda4edc71c45457b484ff925ce10b0a58897cb4df86dc3a6a9fd6027",
+  "model_origins": {
+    "previous": "results\\metadata-sqlite-paired",
+    "corrected": "results\\estimator-v2\\models\\sqlite"
+  },
+  "model_sha256": {
+    "previous": "a6bb0b90b09a8d74fd7a3d2fa53b64f9724dd9564628189d36a9ded1aeff5dcd",
+    "corrected": "c80a8d2276429edbc3dd4dac474a4ca5eca6337c8f163998b8050cdd6634ef25"
+  }
+}

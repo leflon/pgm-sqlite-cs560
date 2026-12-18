@@ -1,0 +1,5 @@
+repeat,eval_seed,cap_bytes,after,served,threshold,from_arm,requested,index_bytes,rejected,build_ns
+0,98401,4096,2560,2560,2127,binary,sparse489,4096,0,2600
+0,98401,4096,13824,11264,10859,sparse489,rbs10,4096,0,70500
+1,98403,4096,2560,2560,2127,binary,sparse489,4096,0,2200
+1,98403,4096,13824,11264,10859,sparse489,rbs10,4096,0,71000

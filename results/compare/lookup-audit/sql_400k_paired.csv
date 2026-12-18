@@ -1,0 +1,5 @@
+dataset,seed,queries,binary_seek_ms,pgm_seek_ms,binary_minus_pgm_seek_ms,binary_minus_pgm_setup_ms,binary_minus_pgm_read_excluding_seek_ms,binary_minus_pgm_session_ms
+facebook,562,400000,197.6943,145.1746,52.5197,-8.9419,629.5174999999999,673.0953
+facebook,566,400000,188.5149,151.8278,36.6871,-9.5266,-343.7005,-316.53999999999996
+wikipedia,562,400000,176.0495,163.763,12.2865,-13.1915,-197.4862,-198.3912
+wikipedia,566,400000,190.211,151.3551,38.8559,-13.4245,-259.7724,-234.341

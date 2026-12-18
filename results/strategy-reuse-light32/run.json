@@ -1,0 +1,30 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+  "options": [
+    "--rows",
+    "1000000",
+    "--seed",
+    "560",
+    "--repeats",
+    "3",
+    "--calibration-queries",
+    "32",
+    "--horizons",
+    "1000,10000"
+  ],
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64"
+  },
+  "sha256": {
+    "sqlite": "d66110d070f4cd02a22cd810a822b6f27a33b80b0fffd781ea6f6f0420d6f88c",
+    "duckdb": "bfc419927342825f4b762f9727a0b506000494351bd18b33451d79239f2e082f"
+  },
+  "elapsed_seconds": {
+    "facebook/sqlite": 1.0417203999968478,
+    "wikipedia/sqlite": 1.0321688999974867,
+    "facebook/duckdb": 10.036602699998184,
+    "wikipedia/duckdb": 9.881700199999614
+  }
+}

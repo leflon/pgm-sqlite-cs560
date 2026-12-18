@@ -1,0 +1,35 @@
+{
+  "engine": "sqlite",
+  "datasets": {
+    "facebook": "data/fb_200M_uint64",
+    "wikipedia": "data/wiki_ts_200M_uint64",
+    "books": "data/books_1M_uint64",
+    "osm_cellids": "data/osm_cellids_1M_uint64"
+  },
+  "seed": 97700,
+  "repeats": 4,
+  "horizons": [
+    1024,
+    10240,
+    100352,
+    400384,
+    1000448,
+    2000384,
+    4000256,
+    8000000,
+    12000256,
+    16000000
+  ],
+  "batch_size": 512,
+  "rows": 1000000,
+  "inputs": {
+    "facebook": "22d5fd6f608e528c2ab60b77d4592efa5765516b75a75350f564feb85d573415",
+    "wikipedia": "097f218d6fc55d93ac3b5bdafc6f35bb34f027972334e929faea3da8198ea34d",
+    "books": "358456c9c8ce2e8c7f6908d45c9f39030686efa6bb9cf42d94a0a4b3e6387fc8",
+    "osm_cellids": "39f71f4d6976df57930edb8b1a39806c37a7419408e1181e503f67bd7f5041b1"
+  },
+  "model_sha256": "0182893f2cc6dd57fdcebb02c2742f1c6f9c9762070538edc02922e4c61f0477",
+  "exe_sha256": "8aacd5d1f7397fa62c3e4888fece027ffb42e25014c8fba91a4dc2ef6a036aad",
+  "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+  "platform": "Windows-11-10.0.26300-SP0"
+}

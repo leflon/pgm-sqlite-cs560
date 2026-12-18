@@ -1,0 +1,9 @@
+repeat,eval_seed,queries,profile,requested,decision_ns
+0,97701,1024,"quadratic",sparse123,13900
+0,97701,10240,"quadratic",sparse123,9100
+0,97701,50176,"quadratic",sparse123,4600
+0,97701,100352,"quadratic",sparse123,4400
+1,97703,1024,"quadratic",sparse123,8700
+1,97703,10240,"quadratic",sparse123,4500
+1,97703,50176,"quadratic",sparse123,4400
+1,97703,100352,"quadratic",sparse123,4500

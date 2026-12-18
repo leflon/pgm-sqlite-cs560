@@ -1,0 +1,35 @@
+{
+  "engine": "postgres",
+  "datasets": {
+    "facebook": "results/size-study/data/facebook",
+    "wikipedia": "results/size-study/data/wikipedia",
+    "books": "results/size-study/data/books",
+    "osm_cellids": "results/size-study/data/osm_cellids"
+  },
+  "seed": 98400,
+  "repeats": 2,
+  "horizons": [
+    100352,
+    400384,
+    1000448,
+    2000384
+  ],
+  "batch_size": 512,
+  "rows": 2000000,
+  "inputs": {
+    "facebook": "7bec71842906e894e2fb4b1ec3c3fde8ccd18fb40e550c6b308501ce4c9f571d",
+    "wikipedia": "74f920cb9b5f500a332e7cf9c83382e1bad4858a456f260bbfc65813298ca657",
+    "books": "b428c6633b41707659984048baad8294332cb9594d76894814ff7158144b7c47",
+    "osm_cellids": "46031f9d7288230cebb5512e4fbff600da28d02662227401ef6f346df6e30bcc"
+  },
+  "model_sha256": "9096b3595840fcf86586bdf27fa29cbb9b139211960137b4dba9cc1bb7a32d97",
+  "exe_sha256": "9f1967f9e32964fd308a1d2d9685c2b0e391e339e16a997f8b476b6b5a5071af",
+  "cpu": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "module_sha256": "655f477d77670410113f38ce269cc8584df5aea1ed0c31ecec9f2367ae8ca307",
+  "server": "PostgreSQL 17.12",
+  "reference_sha256": "a2f1f48d6e3214f060b7ce7c5aaa495ad94d23c9e2ddb3dea8e8b4b14e6f4c67",
+  "caps": [
+    4096
+  ]
+}
